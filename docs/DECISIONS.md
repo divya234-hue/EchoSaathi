@@ -468,3 +468,22 @@ wordmark's Latin line. `dotPeacock.ts` is a renderer over `peacock.ts`, never a
 second drawing; `public/icon.svg` still comes from the same trace. The arc pulse
 stops under `prefers-reduced-motion`; nothing else moves. Animating the field
 would re-open the rule that the mascot is the only state indicator.
+
+## D-017 — Accounts, PostgreSQL and one process
+
+**Decision.** Sign-in is on by default. Accounts, optional history and phone
+routes are stored in PostgreSQL in production and SQLite in development.
+`AUTH_REQUIRED=0` keeps the original single-user setup, limited to the local
+machine. The server stays one aiohttp process, and Redis is not used.
+
+**Why.** The open socket let anyone who could reach the port spend credits and
+read the room's microphone, and a phone call went to whichever page opened last.
+Fixing that needs to know who the user is. Live calls hold sockets and audio in
+memory, so sharing only counters through Redis would not make a second process
+useful.
+
+**Consequence.** This replaces the earlier rule against accounts and a database.
+The app cannot scale beyond one process without shared call state and routing.
+The server microphone needs the `operator` role. Access tokens stay in page memory
+and refresh tokens in an HttpOnly cookie, so the web app must be served from the
+same site as the API.

@@ -13,6 +13,7 @@ from app.api import account, admin, auth, system
 from app.context import CONTEXT, build_context
 from app.core.config import Settings
 from app.core.env import BACKEND_DIR
+from app.core.errors import NotFound
 from app.middleware import MIDDLEWARES
 from app.websocket.handler import ws_handler
 
@@ -38,6 +39,11 @@ async def index(_request: web.Request) -> web.StreamResponse:
     return web.Response(text=NOT_BUILT, content_type="text/html")
 
 
+async def unknown_api(_request: web.Request) -> web.StreamResponse:
+    """Without this, the static file route would answer, and not in JSON."""
+    raise NotFound("Not found.")
+
+
 async def _lifecycle(app: web.Application) -> AsyncIterator[None]:
     threads = ThreadPoolExecutor(PROVIDER_THREADS, thread_name_prefix="provider")
     asyncio.get_running_loop().set_default_executor(threads)
@@ -59,6 +65,7 @@ def make_app(settings: Settings | None = None, static: Path = WEB) -> web.Applic
     app.on_shutdown.append(_close_calls)
     for module in (auth, account, admin, system):
         app.add_routes(module.routes)
+    app.router.add_route("*", "/api/{path:.*}", unknown_api)
     app.router.add_get("/ws", ws_handler)
     # Telephony pilot: answers 503 unless EXOTEL_WS_TOKEN is set.
     app.router.add_get("/exotel/ws", exotel.ws_handler)

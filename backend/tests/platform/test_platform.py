@@ -172,7 +172,7 @@ class OperationsTest(AppTest):
 
     async def test_errors_are_json_without_internals(self):
         missing = await self.client.get("/api/nope")
-        self.assertEqual((await missing.json())["error"]["code"], "http_404")
+        self.assertEqual((await missing.json())["error"]["code"], "not_found")
 
         async def broken(*_):
             raise RuntimeError("internal detail")

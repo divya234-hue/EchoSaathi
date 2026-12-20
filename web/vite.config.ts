@@ -10,7 +10,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/ws": { target: "ws://localhost:8080", ws: true },
-      "/api": "http://localhost:8080",
+      // Keep the Host header: the server compares it with Origin.
+      "/api": { target: "http://localhost:8080", changeOrigin: false },
     },
   },
   build: { outDir: "dist" },

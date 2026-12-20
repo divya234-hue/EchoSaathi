@@ -168,7 +168,7 @@ class RoleTest(AppTest):
                 self.assertEqual(response.status, 403, f"{role} {method} {path}")
 
     async def test_every_private_endpoint_needs_a_sign_in(self):
-        public = {"/api/config", "/api/auth/register", "/api/auth/login"}
+        public = {"/api/config", "/api/auth/register", "/api/auth/login", "/api/{path}"}
         checked = 0
         for route in self.app.router.routes():
             path = route.resource.canonical if route.resource else ""

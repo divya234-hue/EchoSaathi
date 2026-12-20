@@ -25,8 +25,8 @@ Prisma/Timbre calls; it opens no audio device.
 
 ```fish
 # 1. the built app + server (no --phone-line for a first check)
-cd divya/web && ../../scripts/with-cache.sh bun run build
-cd ../backend && ../../scripts/with-cache.sh uv run python server.py
+cd web && bun run build
+cd ../backend && uv run python server.py
 
 # 2. a secure context — getUserMedia needs one; http://<lan-ip> does not count
 ngrok http 8080                     # → https://<random>.ngrok-free.dev
@@ -69,13 +69,13 @@ cloned voice (still Hindi only, D-012).
   resamples the device rate to **16 kHz**, builds **Int16 samples**, and posts a
   frame every **512 samples = 1024 bytes = 32 ms**. The page sends it as a
   binary WebSocket message. No `MediaRecorder`, no WebM/Opus.
-- **Relay.** `server.Call` hands each binary frame to `stt.BrowserMic`, whose
+- **Relay.** `Call` hands each binary frame to `stt.BrowserMic`, whose
   `FrameParser` yields only whole 1024-byte frames (a split send is joined, a
   partial one is not padded), and whose pump sends **one frame per 32 ms** to
   `wss://api.vachana.ai/stt/v3/stream` with the normal laptop VAD preset
   (`0.55 / 350 / 100 / 120`). Silence fills a gap; the queue is bounded at 128
   frames (4 s), so a network burst never becomes a burst at Prisma.
-- **Reply.** `Call.on_reply` streams Timbre's PCM as `audio` messages
+- **Reply.** `Call._reply` streams Timbre's PCM as `audio` messages
   (`{data: base64, rate: 16000}`), ending with an empty `final: true`. The page
   schedules the chunks through Web Audio on the same `AudioContext` that
   captures; a cache hit replays the whole clip in ~0 ms.
@@ -124,8 +124,8 @@ while the reply played, so the phone did not hear itself.
 ## Reproduce A
 
 ```fish
-cd divya/backend
-uv run python server.py                        # terminal 1
+cd backend
+AUTH_REQUIRED=0 uv run python server.py        # terminal 1
 uv run python talk_replay.py smoke.wav         # terminal 2, ~25 s
 ```
 
@@ -150,9 +150,9 @@ State this plainly; none of these were tested.
 - **The cloned voice in a non-Hindi language** — TTS is Hindi until #2 lands.
 - **Tunnels.** `ngrok` free URLs change on restart, which changes the page origin
   and therefore the stored microphone permission; a fixed domain was not tried.
-- **Long sessions.** Prisma caps a streaming socket at 15 minutes and
-  `BrowserMic` does not reconnect when it closes; a long conversation loses the
-  session. The demo path has the same cap.
+- **Long sessions.** Prisma caps a streaming socket at 15 minutes. The server now
+  reconnects when a socket closes, which is tested with a stand-in provider but
+  not with a real 15-minute session.
 
 ## Troubleshooting
 
@@ -161,6 +161,6 @@ State this plainly; none of these were tested.
 | Tapping "Start listening" changes nothing, note says HTTPS | `window.isSecureContext` is false | open over `https://` (tunnel or `--tls`) or `localhost` |
 | Note says the browser cannot capture | no `getUserMedia`/`AudioWorklet` | use Chrome, Edge, Safari 14.1+, or Firefox on Android |
 | Note says the microphone was blocked | permission denied for this origin | allow it in site settings, reload; a new tunnel URL asks again |
-| "Starting…" then the error pill | the Prisma socket failed to open | check the key and network; the page retries on reload |
-| No transcript, frames flowing | the server logs frames at close (`talk mode: N frames in, M to Prisma`) | if M is 0, `start_capture` never completed |
+| "Starting…" then the error pill | the Prisma socket failed to open | check the key and network, then press Try again |
+| No transcript, frames flowing | the server logs a `call.audio` event at close, with `frames_in` | if it is missing, no audio arrived |
 | Reply is silent but the bubble appears | `AudioContext` suspended (iOS backgrounding) | tap again on the page; the player resumes on a gesture |

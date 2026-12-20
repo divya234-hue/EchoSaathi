@@ -9,7 +9,7 @@
 
 EchoSaathi turns the other person's speech into large on-screen text, suggests a reply in their language, and speaks the reply the user chooses. A Python asyncio server connects a React client to streaming speech-to-text, a language model and streaming text-to-speech. An optional pilot bridge carries the same conversation over a phone call through Exotel.
 
-> **Project status:** working prototype. The browser and server-microphone paths are implemented. Telephony is an opt-in pilot. There are no user accounts, and the app is not hardened for public deployment. See [Current limitations](#current-limitations).
+> **Project status:** beta, not yet run in production. Accounts, private history, reconnection, monitoring and a container setup are in place and covered by automated tests with stand-in providers. Telephony is an opt-in pilot. See [Current limitations](#current-limitations) before deploying.
 
 ## Table of contents
 
@@ -20,6 +20,7 @@ EchoSaathi turns the other person's speech into large on-screen text, suggests a
 - [Technology stack](#technology-stack)
 - [Project structure](#project-structure)
 - [Installation and local setup](#installation-and-local-setup)
+- [Deployment](#deployment)
 - [Environment variables](#environment-variables)
 - [API and WebSocket reference](#api-and-websocket-reference)
 - [Testing](#testing)
@@ -50,19 +51,23 @@ EchoSaathi turns the other person's speech into large on-screen text, suggests a
 | Streaming speech-to-text | Implemented | Gnani Prisma v3.0 over WebSocket, with automatic language detection |
 | Streaming text-to-speech | Implemented | Gnani Timbre v3.0 over server-sent events; playback starts before synthesis finishes |
 | Contextual reply suggestions | Implemented, optional | One LLM reply in the speaker's language, plus fixed "please repeat" and "a little slower" options; needs `LLM_API_KEY` |
-| Server microphone mode | Implemented | The default: the machine running the backend listens and speaks, and the browser is the display and controls |
-| Browser microphone mode | Implemented | `?mode=talk`: an AudioWorklet captures audio in the browser and Web Audio plays the reply |
+| Server microphone mode | Implemented | The machine running the backend listens and speaks, and the browser is the display. For operators, administrators, or a server without accounts |
+| Browser microphone mode | Implemented | The mode for ordinary users, or `?mode=talk`: an AudioWorklet captures audio in the browser and Web Audio plays the reply |
 | Call lifecycle | Implemented | Start, end and new-call handling, with state isolated per WebSocket connection |
 | End-of-call summary | Implemented | An instant summary taken from the transcript, optionally refined by the LLM |
 | Low-confidence handling | Implemented | Segments that look like noise trigger a "please repeat" notice instead of a guessed transcript |
 | Multilingual interface | Implemented | English, Hindi, Bengali and Marathi, with three visual themes |
 | Phone-line simulation | Implemented | Live 8 kHz, band-limited, µ-law and noise transform for testing |
 | Voice cloning | Implemented, optional | Needs a voice embedding generated beforehand; applies to Hindi replies only |
-| Exotel phone calls | **Pilot** | Inbound calls, one at a time; disabled unless `EXOTEL_WS_TOKEN` is set |
+| Accounts | Implemented | Email and password, short sessions, three roles; can be turned off for personal use |
+| Conversation history | Implemented, off by default | Each user may save transcripts and summaries, and delete them; audio is never saved |
+| Reconnection | Implemented | The page and the speech-to-text connection recover on their own and show their state |
+| Monitoring | Implemented | Structured logs, health checks and Prometheus metrics |
+| Exotel phone calls | **Pilot** | Inbound calls, routed to the user who owns the number; disabled unless `EXOTEL_WS_TOKEN` is set |
 
 ## System architecture
 
-The backend is one aiohttp process on one port. It serves the built frontend, manages call state and makes every call to the AI providers, so API keys never reach the browser.
+The backend is one aiohttp process on one port. It serves the built frontend, handles accounts and history, manages call state and makes every call to the AI providers, so API keys never reach the browser.
 
 ```mermaid
 flowchart LR
@@ -72,7 +77,8 @@ flowchart LR
     end
 
     subgraph Server["Backend: Python + aiohttp"]
-        CALL["server.py<br/>routes and call state"]
+        API["app/api<br/>accounts and history"]
+        CALL["app/websocket<br/>live conversations"]
         STT["stt.py<br/>framing and streaming"]
         LLM["llm.py<br/>suggestions, summary"]
         CHIPS["chips.py<br/>fixed phrases"]
@@ -81,11 +87,15 @@ flowchart LR
         DEV["Server microphone<br/>and speaker"]
     end
 
+    DB[("PostgreSQL<br/>or SQLite")]
     PRISMA["Gnani Prisma v3.0<br/>speech-to-text"]
     TIMBRE["Gnani Timbre v3.0<br/>text-to-speech"]
     MODEL["OpenCode Go<br/>chat completions"]
     PSTN["Exotel<br/>Voicebot applet"]
 
+    UI -->|"/api"| API
+    API --> DB
+    CALL --> DB
     UI <-->|"JSON over /ws"| CALL
     TALK <-->|"PCM audio over /ws"| CALL
     DEV -->|"captured audio"| STT
@@ -132,19 +142,26 @@ sequenceDiagram
 
 | Module | Responsibility |
 |---|---|
-| [`server.py`](backend/server.py) | HTTP and WebSocket routes, the `Call` state machine, microphone muting, summaries, static file serving, optional TLS |
-| [`stt.py`](backend/stt.py) | Server and browser microphone sessions, exact audio framing, the Prisma streaming connection, unusable-transcript detection |
-| [`llm.py`](backend/llm.py) | Reply suggestions and summaries through a chat completions API; returns `None` on any failure, so a call never depends on it |
-| [`tts.py`](backend/tts.py) | Timbre SSE streaming, speaker or network output, voice selection, on-disk audio cache |
-| [`gnani.py`](backend/gnani.py) | `.env` loading, API key validation, Gnani REST client with retries, voice cloning calls |
-| [`exotel.py`](backend/exotel.py) | Exotel media streaming, token check, paced outbound audio, call hangup |
-| [`chips.py`](backend/chips.py) | Fixed "repeat", "slower" and acknowledgement phrases in 11 languages; limits each suggestion set to three |
-| [`audio.py`](backend/audio.py) | PCM framing, WAV helpers and a NumPy G.711 µ-law codec |
+| [`server.py`](backend/server.py) | Entry point: configuration, logging, optional TLS |
+| [`app/core/`](backend/app/core) | Settings, structured logging, errors, metrics, rate limits, passwords and tokens |
+| [`app/api/`](backend/app/api) | HTTP endpoints for sign-in, history, administration and health |
+| [`app/services/`](backend/app/services), [`app/db/`](backend/app/db) | Accounts, history and phone routes; tables and migrations |
+| [`app/websocket/`](backend/app/websocket) | Connection checks and limits, call state, microphone muting, summaries |
+| [`app/integrations/`](backend/app/integrations) | Replaceable chat model client with timeout, retry and circuit breaker |
+| [`stt.py`](backend/stt.py) | Exact audio framing, Prisma streaming with reconnection, unusable-transcript detection |
+| [`llm.py`](backend/llm.py) | Prompts for suggestions and summaries; returns `None` on failure, so a call never depends on it |
+| [`tts.py`](backend/tts.py) | Timbre streaming, speaker or network output, voice selection, audio cache |
+| [`gnani.py`](backend/gnani.py) | Gnani REST client with retries, voice cloning calls |
+| [`exotel.py`](backend/exotel.py) | Phone media streaming, token check, routing, paced outbound audio, hangup |
+| [`chips.py`](backend/chips.py) | Fixed "repeat", "slower" and acknowledgement phrases in 11 languages |
+| [`audio.py`](backend/audio.py) | PCM framing, WAV helpers and a G.711 µ-law codec |
 
 ### Design decisions
 
 - **Half-duplex audio.** The microphone is replaced with silence while a reply plays, so the app never transcribes itself. The trade-off is that a reply cannot be interrupted.
 - **Exact framing.** Prisma expects 1024-byte PCM frames at real-time cadence, so incoming audio is re-framed and paced on the server.
+- **Private by default.** History is opt-in, because a transcript also holds the other person's words. Every query is limited to the signed-in user.
+- **One process.** Live calls hold audio and sockets in memory, so the app runs as a single process, without Redis.
 - **Optional AI degrades safely.** If the LLM is slow, failing or not configured, the interface keeps its built-in replies and the extracted summary.
 - **Audio caching.** Synthesised replies are cached by text, voice, model, sample rate, voice mode and language, which avoids repeat latency and cost.
 
@@ -173,55 +190,57 @@ The reasoning behind these choices is recorded in [docs/DECISIONS.md](docs/DECIS
 | requests | HTTP client | Gnani REST and SSE, LLM completions and Exotel hangup |
 | sounddevice | Audio device access | Server microphone capture and speaker playback |
 | NumPy | Numerical audio processing | µ-law codec and phone-line simulation |
-| React 19 | User interface | Single-screen conversation client |
+| React 19 | User interface | Conversation, sign-in, history and settings screens |
 | TypeScript 7 | Frontend language | Typed UI and WebSocket message definitions |
 | Vite 8 | Frontend tooling | Development server, `/ws` proxy and production build |
 | Tailwind CSS 4 | Styling | Layout utilities alongside CSS variables for themes |
 | AudioWorklet and Web Audio | Browser audio | Resampling, capture and scheduled playback |
 | Gnani Prisma and Timbre | Speech AI | Speech-to-text, text-to-speech and voice cloning |
+| SQLAlchemy and Alembic | Data access | Async queries and migrations; PostgreSQL in production, SQLite in development |
+| Argon2id and PyJWT | Sign-in | Password hashing and short-lived access tokens |
+| Pydantic | Validation | Settings, request bodies and WebSocket messages |
+| Prometheus client | Metrics | Optional `/metrics` endpoint |
+| Docker Compose and GitHub Actions | Operations | Container setup and continuous integration, without automatic deployment |
 | OpenCode Go | LLM endpoint | Reply suggestions and summary refinement |
 | Exotel | Telephony | Pilot bridge for inbound calls |
 | uv and Bun | Package management | Locked backend and frontend dependencies |
-| unittest | Testing | Backend test suite |
+| unittest and Vitest | Testing | Backend and frontend test suites |
 
 ## Project structure
 
 ```text
 EchoSaathi/
 ├── backend/
-│   ├── server.py             # Entry point: routes and call state
-│   ├── stt.py                # Speech-to-text sessions
-│   ├── llm.py                # Reply suggestions and summaries
-│   ├── tts.py                # Text-to-speech and audio cache
-│   ├── gnani.py              # Gnani client and .env loading
-│   ├── exotel.py             # Telephony pilot
-│   ├── chips.py              # Fixed multilingual phrases
-│   ├── audio.py              # PCM and µ-law utilities
-│   ├── clone_voice.py        # Voice cloning command-line tool
-│   ├── talk_replay.py        # Replays a WAV file as a browser client
-│   ├── stream_mic.py         # Microphone-to-transcript check
-│   ├── test_stream_file.py   # WAV-to-transcript check (live API)
-│   ├── probe.py              # Measures Gnani credit usage (live API)
+│   ├── server.py             # Entry point
+│   ├── app/
+│   │   ├── core/             # Settings, logging, security, metrics, limits
+│   │   ├── db/               # Tables and database engine
+│   │   ├── services/         # Accounts, history, phone routes
+│   │   ├── api/              # HTTP endpoints
+│   │   ├── websocket/        # Live conversations
+│   │   ├── integrations/     # Chat model client
+│   │   └── cli.py            # Create accounts and change roles
+│   ├── migrations/           # Database migrations
+│   ├── stt.py, tts.py, llm.py, gnani.py, exotel.py   # Providers
+│   ├── chips.py, audio.py    # Fixed phrases, audio utilities
+│   ├── tests/                # Automated tests
+│   ├── loadtest/             # Simultaneous-call test
 │   ├── harness/              # Phone-line accuracy benchmark
-│   ├── harness_report*.md    # Recorded benchmark results
-│   ├── tests/                # Automated test suite
-│   ├── .env.example
-│   ├── pyproject.toml
-│   └── uv.lock
+│   └── .env.example
 ├── web/
-│   ├── src/
-│   │   ├── App.tsx           # Main screen and message handling
-│   │   ├── talk.ts           # Browser audio capture and playback
-│   │   ├── ws.ts             # WebSocket client with reconnection
-│   │   ├── types.ts          # WebSocket message types
-│   │   ├── theme.tsx         # Theme selection
-│   │   ├── components/       # UI components
-│   │   └── i18n/             # en, hi, bn and mr translations
-│   ├── public/               # Icon and web app manifest
-│   ├── package.json
-│   └── vite.config.ts
-├── docs/                     # Architecture, decisions and API notes
-└── README.md
+│   └── src/
+│       ├── Root.tsx          # Sign-in and page routing
+│       ├── App.tsx           # Conversation screen
+│       ├── pages/            # Sign-in, history, settings
+│       ├── components/
+│       ├── api.ts, auth.tsx  # HTTP client and session
+│       ├── ws.ts, talk.ts    # Live connection, audio capture and playback
+│       ├── i18n/             # en, hi, bn and mr translations
+│       └── test/
+├── docs/
+├── .github/workflows/ci.yml
+├── Dockerfile
+└── compose.yaml
 ```
 
 ## Installation and local setup
@@ -268,7 +287,7 @@ From `backend/`:
 cp .env.example .env
 ```
 
-Open `.env` and set your key. The LLM key is optional and enables contextual suggestions:
+Open `.env` and set your key. The LLM key is optional and enables contextual suggestions. Nothing else is needed for local use:
 
 ```dotenv
 GNANI_API_KEY=your-gnani-api-key
@@ -296,10 +315,25 @@ cd backend
 uv run python server.py
 ```
 
-| Mode | URL | Audio |
-|---|---|---|
-| Server microphone | <http://localhost:8080> | Microphone and speaker of the backend machine; listening starts when the page opens |
-| Browser microphone | <http://localhost:8080/?mode=talk> | Microphone and speaker of the browser device; select **Start listening** |
+Open <http://localhost:8080>, create an account and select **Start listening**. Accounts are kept in a local SQLite file, `backend/data/echosaathi.db`.
+
+**Using the backend machine's own microphone and speaker.** This mode hears a whole room, so it needs the `operator` role. Change the role, then reload the page:
+
+```bash
+uv run python -m app.cli set-role you@example.com operator
+```
+
+**Without accounts.** For one person on one computer, set `AUTH_REQUIRED=0`. The server is then reachable from that computer only and uses its microphone by default; open <http://localhost:8080/?mode=talk> to use the browser's.
+
+```bash
+# macOS or Linux
+AUTH_REQUIRED=0 uv run python server.py
+```
+
+```powershell
+# Windows PowerShell
+$env:AUTH_REQUIRED = "0"; uv run python server.py
+```
 
 ### Frontend development with hot reload
 
@@ -310,7 +344,7 @@ cd web
 bun run dev
 ```
 
-Open <http://localhost:5173>. Vite forwards `/ws` to the backend on port 8080.
+Open <http://localhost:5173>. Vite forwards `/api` and `/ws` to the backend on port 8080.
 
 ### Using browser microphone mode on a phone
 
@@ -320,7 +354,7 @@ Browsers allow microphone access only over HTTPS or on `localhost`. Use an HTTPS
 uv run python server.py --tls cert.pem key.pem
 ```
 
-Read [Security considerations](#security-considerations) before exposing the server through a tunnel. Full instructions are in [docs/TALK-MODE.md](docs/TALK-MODE.md).
+Turn registration off with `REGISTRATION_OPEN=0` before exposing the server through a tunnel. Full instructions are in [docs/TALK-MODE.md](docs/TALK-MODE.md).
 
 ### Optional: cloned voice
 
@@ -330,86 +364,49 @@ From `backend/`, provide 5–30 seconds of clean speech from one person who has 
 uv run python clone_voice.py build ref.wav
 ```
 
-This writes `embedding.json`. Treat that file as sensitive biometric data and do not commit it.
+This writes `embedding.json`. Treat that file as sensitive biometric data. Git ignores it.
+
+## Deployment
+
+`compose.yaml` runs the app with PostgreSQL. Set `GNANI_API_KEY` and `JWT_SECRET` in `backend/.env`, choose a `POSTGRES_PASSWORD`, then:
+
+```bash
+docker compose up --build -d
+```
+
+It listens on this machine only. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers HTTPS, the first administrator, phone numbers, updates, backups and monitoring. Nothing is deployed automatically.
 
 ## Environment variables
 
-The backend reads `backend/.env`, or `.env` in the repository root if the first file does not exist. Variables already set in the shell take precedence. `.env.example` currently lists only `GNANI_API_KEY`; add any others you need.
+The backend reads `backend/.env`, or `.env` in the repository root if the first file does not exist. Variables already set in the shell take precedence. The main ones:
 
-### Core
+| Variable | Purpose | Required |
+|---|---|---|
+| `GNANI_API_KEY` | Speech-to-text and text-to-speech | **Yes** |
+| `LLM_API_KEY` | Reply suggestions and better summaries | No |
+| `AUTH_REQUIRED` | `0` runs without accounts, on this machine only | No |
+| `APP_ENV` | `production` turns on stricter rules and defaults | In production |
+| `JWT_SECRET` | Signs sign-in tokens; at least 32 random characters | In production |
+| `DATABASE_URL` | PostgreSQL address; a local SQLite file by default | In production |
+| `REGISTRATION_OPEN` | Whether anyone can create an account; closed by default in production | No |
+| `TRUST_PROXY` | `1` when running behind your own HTTPS proxy | Behind a proxy |
+| `METRICS_TOKEN` | Enables and protects `/metrics` | No |
+| `EXOTEL_WS_TOKEN` | Enables and protects the phone line | For the pilot |
 
-| Variable | Purpose | Required | Example |
-|---|---|---|---|
-| `GNANI_API_KEY` | Authenticates speech-to-text and text-to-speech | **Yes** | `your-gnani-api-key` |
-| `PORT` | Backend port; the default is `8080` | No | `8080` |
-| `PHONE_LINE` | `1` starts with phone-line simulation on, the same as `--phone-line` | No | `1` |
-| `SUMMARY_LLM` | `0` turns off LLM summary refinement | No | `0` |
-
-### Language model
-
-| Variable | Purpose | Required | Example |
-|---|---|---|---|
-| `LLM_API_KEY` | Enables reply suggestions and summary refinement | No | `your-llm-api-key` |
-| `LLM_BASE_URL` | Overrides the chat completions base URL | No | `https://llm.example.com/v1` |
-| `LLM_MODEL` | Overrides the model; the default is `deepseek-v4.1-flash` | No | `your-model-name` |
-| `LLM_TIMEOUT` | Request timeout in seconds; the default is `6` | No | `6` |
-| `LLM_SESSION` | Fixed session identifier; generated per process by default | No | `local-session` |
-
-### Exotel pilot
-
-| Variable | Purpose | Required | Example |
-|---|---|---|---|
-| `EXOTEL_WS_TOKEN` | Enables the bridge and authenticates incoming streams | For the pilot | `a-long-random-value` |
-| `EXOTEL_API_KEY` | Username for the hangup request | For remote hangup | `your-exotel-api-key` |
-| `EXOTEL_API_TOKEN` | Password for the hangup request | For remote hangup | `your-exotel-api-token` |
-| `EXOTEL_SUBDOMAIN` | Exotel API subdomain or full hostname | For remote hangup | `api.exotel.com` |
-| `EXOTEL_ACCOUNT_SID` | Account used when the stream does not supply one | Sometimes | `your-account-sid` |
-| `EXOTEL_HANGUP_PATH` | Overrides the hangup path template | No | `/v1/Accounts/{account}/Calls/{sid}/Hangup` |
-
-Two further variables are used only by tooling: `RUN_LIVE=1` enables the live API test, and `TALK_URL` changes the server address used by `talk_replay.py`.
+All settings and their defaults are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#settings).
 
 ## API and WebSocket reference
 
-| Method | Path | Purpose | Authentication |
-|---|---|---|---|
-| `GET` | `/` | Serves the frontend, or a build notice if it has not been built | None |
-| `GET` | `/assets/*` and other built files | Static frontend files | None |
-| `GET` (WebSocket) | `/ws` | Client connection in server microphone mode | None |
-| `GET` (WebSocket) | `/ws?mode=talk` | Client connection in browser microphone mode | None |
-| `GET` (WebSocket) | `/exotel/ws?token=<token>` | Exotel media stream | `EXOTEL_WS_TOKEN` |
-| `GET` (WebSocket) | `/exotel/ws/<token>` | The same stream, for consoles that drop query strings | `EXOTEL_WS_TOKEN` |
-
-There is no REST API for calls or transcripts.
-
-### `/ws`: client to server
-
-| Message | Purpose |
-|---|---|
-| `{"type": "start_capture"}` | Begin listening in browser microphone mode |
-| Binary frame | Mono 16-bit little-endian PCM at 16 kHz; the client sends 1024 bytes per frame |
-| `{"type": "reply", "text": "..."}` | Speak a reply |
-| `{"type": "end_call", "lang": "en"}` | End the call and request a summary in the given interface language |
-| `{"type": "new_call"}` | Clear state and start again |
-| `{"type": "set_phone_line", "enabled": true}` | Toggle phone-line simulation |
-| `{"type": "set_voice", "mode": "cloned"}` | Select the `default` or `cloned` voice |
-| `{"type": "set_cloned_voice", "enabled": true}` | Older equivalent of `set_voice` |
-
-### `/ws`: server to client
-
-| Type | Purpose |
-|---|---|
-| `hello` | Models, mode, microphone availability and current settings |
-| `capture` | Browser capture state: `ready`, `stopped` or `error` |
-| `transcript` | Recognised speech, detected language and latency |
-| `suggest` | Reply suggestions in the speaker's language |
-| `retry` | The last segment was not reliable enough to show |
-| `status` | `speaking` or `listening` |
-| `audio` | A base64 PCM reply chunk, in browser microphone mode |
-| `speak` | Reply completed, with time to first audio and cache status |
-| `summary` | End-of-call summary; a refined version may follow |
-| `carrier` | A phone call started or ended, with the caller's number masked |
-| `voice`, `cloned_voice`, `phone_line` | Confirmation of a setting |
-| `error` | A human-readable failure |
+| Path | Purpose | Access |
+|---|---|---|
+| `/api/auth/*` | Register, sign in, refresh and sign out | Public, rate-limited |
+| `/api/me`, `/api/conversations`, `/api/phone-calls` | Your settings, history and phone calls | Signed-in user |
+| `/api/ws-ticket` | Single-use ticket for opening the WebSocket | Signed-in user |
+| `/api/admin/*` | Users and phone routes | Administrator |
+| `/ws` | Live conversation; `?mode=talk` uses the browser's audio | Ticket or access token |
+| `/exotel/ws` | Exotel media stream | `EXOTEL_WS_TOKEN` |
+| `/healthz`, `/readyz` | Health checks | Public |
+| `/metrics` | Prometheus metrics | `METRICS_TOKEN` |
 
 Example messages from one turn (illustrative values):
 
@@ -420,59 +417,32 @@ Example messages from one turn (illustrative values):
 {"type": "speak", "text": "I'll be there at 10 a.m.", "ttfa_ms": 800, "cached": false, "lang": "en-IN"}
 ```
 
-The typed definitions are in [web/src/types.ts](web/src/types.ts).
-
-### `/exotel/ws` (pilot)
-
-Handles Exotel `start`, `media` and `stop` events carrying base64 mono 16-bit PCM at 8 kHz. Replies are returned as `media` events:
-
-```json
-{"event": "media", "stream_sid": "<stream-sid>", "media": {"payload": "<base64 PCM>"}}
-```
-
-| Status | Meaning |
-|---|---|
-| `503` | The bridge is disabled because `EXOTEL_WS_TOKEN` is not set |
-| `403` | The token is missing or wrong |
-| `409` | No active page is open to receive the call, or another call is in progress |
-
-Setup steps are in [docs/EXOTEL-BRIDGE.md](docs/EXOTEL-BRIDGE.md).
+Details: [HTTP API](docs/API.md), [WebSocket guide](docs/WEBSOCKET.md), [message table](docs/ARCHITECTURE.md#websocket-protocol) and [phone bridge](docs/EXOTEL-BRIDGE.md).
 
 ## Testing
 
-The backend uses Python's built-in `unittest`. From `backend/`:
+No API key is needed. Providers are replaced by local stand-ins.
 
 ```bash
+cd backend
 uv run python -m unittest discover -s tests -t .
 ```
 
-**Latest verified run:** 235 tests, of which 234 passed and 1 was skipped (the live API test). Run on 20 December 2026 with Python 3.14.10 on Windows 11. No API key is needed.
-
-| Area | What is covered |
-|---|---|
-| Server | WebSocket protocol, call lifecycle, muting, summaries and settings |
-| Speech-to-text | Frame parsing, real-time pacing and unusable-transcript detection |
-| Text-to-speech | Stream parsing, retries, caching and voice selection |
-| Language model | Response parsing, timeouts and fallback behaviour |
-| Telephony | Token check, media framing, page binding and hangup requests |
-| Audio and benchmark | µ-law codec, phone-line simulation and error-rate calculation |
-| Documentation | Every message type in `types.ts` appears in the architecture document |
-
-**Mocked and live testing are separate.** The default suite replaces microphones, Gnani, the LLM and Exotel with stubs, so it verifies application logic and not provider availability. One opt-in test calls the real Gnani API and uses credits:
-
 ```bash
-# macOS or Linux
-RUN_LIVE=1 uv run python -m unittest tests.test_live_api -v
+cd web
+bun run lint
+bun run test
+bun run build
 ```
 
-```powershell
-# Windows PowerShell
-$env:RUN_LIVE = "1"; uv run python -m unittest tests.test_live_api -v
-```
+**Latest verified run**, 20 December 2026, Windows 11 with Python 3.14.10:
 
-There is no automated test against a real Exotel call. The project notes record manual calls on a trial line in November 2026.
+| Suite | Result |
+|---|---|
+| Backend | 326 tests: 325 passed, 1 skipped (the live API test); 90% of statements covered, excluding manual tools |
+| Frontend | 23 tests passed |
 
-The frontend has no automated tests. `bun run build` runs the TypeScript type check before building.
+A load test with 50 simultaneous simulated calls on one development machine had no errors. It excludes real provider delays. Methods, figures and what was **not** tested, including real provider and phone calls since the latest changes, are in [docs/TESTING.md](docs/TESTING.md).
 
 ## Speech recognition benchmark
 
@@ -497,53 +467,50 @@ uv run python -m harness.cli
 
 ## Security considerations
 
-**In place**
+- Passwords are hashed with Argon2id. Access tokens are short-lived and stay in page memory; refresh tokens are in an `HttpOnly` cookie, stored hashed and replaced on each use.
+- The WebSocket requires sign-in, checks the page's origin, and limits size, rate and duration.
+- Users can reach only their own conversations and phone calls.
+- Caller numbers are masked to the last four digits. Logs exclude conversation text and credentials.
+- Audio and reply text are sent to Gnani, and transcript text to the LLM provider when it is configured. Tell the other person they are being transcribed.
 
-- Provider keys are read from the environment and used only by the backend.
-- `.env` files are excluded from Git.
-- The Exotel bridge is off by default and compares its token in constant time.
-- Caller numbers are masked to the last four digits before reaching the page or logs.
-- TLS can be enabled with `--tls`; it is not on by default.
-
-**Not in place**
-
-- **`/ws` has no authentication, origin check or rate limit.** The server listens on all network interfaces, so anyone who can reach the port can open a session and use API credits. In the default mode, they can also receive transcripts from the backend machine's microphone.
-- There are no user accounts, roles or authorization rules.
-- The Exotel token travels in the URL, so proxies and tunnels may log it.
-- Audio and reply text are sent to Gnani. Transcript text is also sent to the LLM provider when that feature is enabled.
-- The latest summary and synthesised replies are stored unencrypted in `backend/cache/`. That folder and `backend/embedding.json` are not covered by `.gitignore`, so check before committing.
-
-Run EchoSaathi on a trusted network. Put authentication in front of it before any wider exposure.
+[docs/SECURITY.md](docs/SECURITY.md) explains the design and its known gaps, such as no password reset. The project has not had an independent security review.
 
 ## Current limitations
 
+- **Not proven with real traffic.** The latest changes were tested with stand-in providers, not with real Gnani, LLM or Exotel services.
 - **No interruption.** The microphone is muted during replies, and overlapping speech is not separated.
 - **Final transcripts only.** Text appears after the speaker pauses.
-- **STT connection failures are not shown.** If the Prisma connection fails or closes, the interface can still appear to be listening. The session does not reconnect on its own.
-- **Session length.** Project notes record a 15-minute limit on a Prisma streaming session.
-- **Telephony is a pilot.** It handles one inbound call at a time, attached to the most recently opened page.
-- **Shared microphone.** In the default mode, every open page listens through the same server microphone.
+- **A lost page connection starts a new conversation on the server.** The page reconnects and keeps its text on screen, but the new summary covers only what follows.
+- **One process.** Do not run several copies behind one address. Restarting ends calls in progress.
+- **Telephony is a pilot.** Inbound only, and the user must have the app open.
+- **No password reset or email verification**, and no administration screen: accounts and phone routes are managed by command line and API.
 - **Cloned voice** works for Hindi replies only and is not used on phone calls.
-- **Device coverage.** The project notes do not record browser microphone testing on a physical phone.
-- **No persistence or operations tooling.** There is no database, transcript history, container image, CI pipeline, health endpoint or metrics.
+- **Device coverage.** Not tested on a physical phone, in Safari or Firefox, or with a screen reader.
+- **Translations** of the newer Hindi, Bengali and Marathi screens need review by native speakers.
 
 ## Roadmap
 
 These items are **planned and not implemented**:
 
-- [ ] User authentication and authorization
-- [ ] Multi-user session isolation, including call routing to a specific user
-- [ ] WebSocket hardening: authenticated connections, origin checks and rate limits
-- [ ] Speech-to-text reconnection and visible connection errors
-- [ ] Structured logging, metrics and health checks
-- [ ] Container image, CI pipeline and deployment guide
-- [ ] Frontend, end-to-end and real-device tests
+- [ ] A trial with real providers and phone calls, on physical devices
+- [ ] Email verification and password reset
+- [ ] Resuming a conversation after a lost connection
+- [ ] Administration screen
+- [ ] Automatic expiry of saved history
+- [ ] Interrupting a reply while it plays
 
 ## Further documentation
 
 | Document | Contents |
 |---|---|
-| [Architecture](docs/ARCHITECTURE.md) | Audio paths, protocol and failure modes |
+| [Architecture](docs/ARCHITECTURE.md) | Modules, data, audio paths, protocol and failure modes |
+| [HTTP API](docs/API.md) | Endpoints, errors and rate limits |
+| [WebSocket guide](docs/WEBSOCKET.md) | Connecting, reliability, limits and close codes |
+| [Security](docs/SECURITY.md) | Protections, data flows and known gaps |
+| [Deployment](docs/DEPLOYMENT.md) | Containers, settings, backups and monitoring |
+| [Testing](docs/TESTING.md) | Commands, coverage and load test results |
+| [Technical audit](docs/TECHNICAL_AUDIT.md) | The state of the project before the upgrade |
+| [Implementation report](docs/IMPLEMENTATION_REPORT.md) | What changed, and what remains |
 | [Design decisions](docs/DECISIONS.md) | Choices, alternatives and consequences |
 | [Browser microphone mode](docs/TALK-MODE.md) | Setup, measurements and troubleshooting |
 | [Exotel bridge](docs/EXOTEL-BRIDGE.md) | Telephony setup and what was verified |
@@ -554,7 +521,7 @@ These items are **planned and not implemented**:
 
 1. Fork the repository and create a focused branch.
 2. Make your change, and add or update tests for any change in behaviour.
-3. Run the backend tests and `bun run build` in `web/`.
+3. Run the checks in [docs/TESTING.md](docs/TESTING.md#run-everything). CI runs the same ones.
 4. If you change a WebSocket message, update both `web/src/types.ts` and `docs/ARCHITECTURE.md`.
 5. Open a pull request describing the change and how you tested it.
 

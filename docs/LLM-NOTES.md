@@ -5,7 +5,7 @@ can write a *contextual* reply chip in that language. One short chat completion
 does, and this file records what was verified about that endpoint so nobody has
 to rediscover it. Nothing here is Gnani's API; `API-NOTES.md` is Gnani.
 
-The key is `LLM_API_KEY` in `divya/backend/.env` (gitignored), read by
+The key is `LLM_API_KEY` in `backend/.env` (gitignored), read by
 `backend/llm.py`. It never leaves the server: not into the page, not into a log
 line, not into a message.
 
@@ -118,7 +118,7 @@ chunks / 69,120 bytes = 2.16 s of Bengali PCM** (`lang: bn-IN`).
 ## Reproduce
 
 ```fish
-cd divya/backend
+cd backend
 uv run python -c "import llm; print(llm.available())"   # True/False, never the key
 uv run python -m unittest tests.test_llm tests.test_chips
 ```

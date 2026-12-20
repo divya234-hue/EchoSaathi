@@ -24,8 +24,8 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) (the latency budget),
 | # | Claim | Evidence |
 |---|---|---|
 | 1 | The caller's speech becomes large live text on the user's screen | `web/src/App.tsx` — `transcript` → caller bubble |
-| 2 | A tap becomes speech down the line, optionally in the user's cloned voice | `server.Call.on_reply` → `tts.speak(mode="cloned")` |
-| 3 | On a simulated phone line the text still lands | 3.6% WER at 10 dB SNR, `divya/backend/harness_report.json` |
+| 2 | A tap becomes speech down the line, optionally in the user's cloned voice | `Call.queue_reply` in `app/websocket/call.py` → `tts.speak(mode="cloned")` |
+| 3 | On a simulated phone line the text still lands | 3.6% WER at 10 dB SNR, `backend/harness_report.json` |
 | 4 | When the audio is unusable it asks for a repeat instead of guessing | `stt.looks_unusable` → `{"type":"retry"}` |
 | 5 | The call ends as a record, not a chat | `server.build_summary` → `SummaryCard` |
 
@@ -61,8 +61,8 @@ expensive to discover mid-take.
 ### 1. Serve the built app, not the dev server
 
 ```fish
-cd divya/web && ../../scripts/with-cache.sh bun run build   # must end clean
-cd ../backend && ../../scripts/with-cache.sh uv run python server.py
+cd web && bun run build   # must end clean
+cd ../backend && AUTH_REQUIRED=0 uv run python server.py   # one user, room microphone
 ```
 
 The `with-cache.sh` wrapper keeps bun/uv caches out of `/tmp`, which is a 3.6 GB
@@ -74,7 +74,7 @@ shooting the dev server (#14 lists this as a blocker).
 ### 2. Build the cloned voice and restart the server
 
 ```fish
-cd divya/backend
+cd backend
 uv run python clone_voice.py build ref.wav   # 5–30 s, one speaker, clean
 ```
 
@@ -82,7 +82,7 @@ uv run python clone_voice.py build ref.wav   # 5–30 s, one speaker, clean
 speaker, no music. A cloned voice that is not the person on camera is the one
 thing a judge will spot, and it makes beat 7 a lie.
 
-This writes `divya/backend/embedding.json`. `tts.EMBEDDING` is loaded **at
+This writes `backend/embedding.json`. `tts.EMBEDDING` is loaded **at
 import**, so restart the server afterwards. Check without printing the
 embedding:
 
@@ -130,7 +130,7 @@ and the retakes are instant.
   camera counting beats.
 - Phone on a stand at chest height, vertical, 9:16.
 - The caller hears the reply from the same speaker the camera hears: there is no
-  earpiece and no second line. That is why `Call.on_reply` mutes the microphone
+  earpiece and no second line. That is why `Call._reply` mutes the microphone
   while the reply plays (`DECISIONS.md` D-005) — without it the app transcribes
   its own voice.
 - Record the room, not two separate takes. The caller's voice and the app's
@@ -295,7 +295,7 @@ in this table, it is not in the video.
 
 | Claim | Value | Source | Reproduce |
 |---|---|---|---|
-| Word error rate, phone line | **3.6%** (3.57% in the JSON) | `divya/backend/harness_report.json` → `summary[1].wer` = `0.0357`; table in `harness_report.md` | `cd divya/backend && uv run python -m harness.cli` |
+| Word error rate, phone line | **3.6%** (3.57% in the JSON) | `backend/harness_report.json` → `summary[1].wer` = `0.0357`; table in `harness_report.md` | `cd backend && uv run python -m harness.cli` |
 | Character error rate, phone line | **2.9%** | same file → `summary[1].cer` = `0.0295` | same |
 | Conditions | 8 clips, `hi-IN`, 300–3400 Hz band-limit, 8 kHz resample, G.711 µ-law, noise added at **10 dB SNR**; the reference clips are synthesised from known text, so the reference is exact and the audio is not a human recording | `harness_report.md` header; `harness/degrade.py`; `harness/corpus.py` | same |
 | Worse conditions | 27.8% at 5 dB, **93.5% at 0 dB** (and the model writes plausible text from noise) | `summary[2]`, `summary[3]`; `API-NOTES.md` §Measured results | same |
@@ -303,7 +303,7 @@ in this table, it is not in the video.
 | The small print under a bubble | the API's own `latency` field, measured **57–211 ms** | `DECISIONS.md` D-004; `stt.py` reads `d["latency"]` | every transcript message carries it |
 | Tap → first audio, uncached | **764 ms** streaming; ~2.5 s for the same sentence over REST | `API-NOTES.md` §Text-to-speech ("SSE is worth it") | one uncached reply with the app on screen |
 | Tap → first audio, cached | **~0 ms** | `ARCHITECTURE.md` §Latency budget | repeat the same chip twice |
-| Default reply voice | `Shivani`, Timbre v3.0; cloned replies use `vachana-vc-v1` | `divya/backend/tts.py` (`VOICE`, `MODEL`, `MODEL_CLONE`) | `tts.speak(..., mode="cloned")` |
+| Default reply voice | `Shivani`, Timbre v3.0; cloned replies use `vachana-vc-v1` | `backend/tts.py` (`VOICE`, `MODEL`, `MODEL_CLONE`) | `tts.speak(..., mode="cloned")` |
 
 Issue #13 wrote these as "~550 ms" and "~760 ms". Those are roundings of
 450–600 ms and 764 ms; the video uses the measured values from the table, and

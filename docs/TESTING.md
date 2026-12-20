@@ -1,0 +1,113 @@
+# Testing
+
+No API key, microphone or phone line is needed. Providers are replaced by local
+stand-ins, so these tests check this application, not Gnani, Exotel or the
+language model.
+
+## Run everything
+
+Backend, from `backend/`:
+
+```bash
+uv run coverage run -m unittest discover -s tests -t .
+uv run coverage report            # fails below 80%
+uv run ruff check . && uv run ruff format --check . && uv run mypy
+```
+
+Web app, from `web/`:
+
+```bash
+bun run lint
+bun run test
+bun run build                     # includes the type check
+```
+
+Against PostgreSQL instead of SQLite, with an empty database that the tests may
+overwrite:
+
+```bash
+TEST_DATABASE_URL=postgresql+asyncpg://postgres:test@localhost:5432/test \
+  uv run python -m unittest discover -s tests/platform -t .
+```
+
+## What is covered
+
+| Area | Files in `backend/tests/` | Examples |
+|---|---|---|
+| Accounts | `platform/test_auth.py` | Registration, token rotation and reuse, sign-out, roles, cross-site requests, rate limits |
+| Isolation and history | `platform/test_history.py` | One user cannot read or delete another's data; saving is off by default |
+| WebSocket | `platform/test_websocket.py`, `test_server.py`, `test_browser_mic.py` | Tickets, origins, invalid messages, limits, cleanup after a disconnect |
+| Speech recognition | `platform/test_speech.py`, `test_stt.py` | Reconnection, pacing, reported failures |
+| Providers | `platform/test_providers.py`, `test_llm.py`, `test_tts.py`, `test_tts_stream.py` | Timeouts, retries, circuit breaker, cancellation, cache |
+| Phone calls | `platform/test_carrier.py`, `test_exotel.py` | Routing by number, timeouts, hangup, masked numbers |
+| Platform | `platform/test_platform.py` | Settings, log redaction, headers, migrations, health, metrics |
+| Web app | `web/src/test/` | Token refresh, reconnection, sign-in screens, history |
+
+## Results
+
+Run on 20 December 2026.
+
+| Check | Result |
+|---|---|
+| Backend, Windows 11, Python 3.14.10 | 326 tests: 325 passed, 1 skipped (the live API test); three runs in a row |
+| Backend, Linux container | The same 326 tests, five runs. The only failure each time was a missing documentation row, since added |
+| Backend, PostgreSQL 17 | 91 platform tests passed; migrations match the models |
+| Statement coverage | 90% (63% before the upgrade, including the command-line tools that are now left out) |
+| Web app | 23 tests passed; lint, types and build clean |
+| `ruff`, `mypy` | Clean |
+| `pip-audit`, `bun audit` | No known vulnerabilities |
+
+The lowest coverage is in `gnani.py` (31%), whose voice-cloning and file functions
+are used by manual tools, and `tts.py` (77%), where local speaker playback is not
+tested.
+
+**CI on GitHub** ran once, on commit `ff99820`. The web, image and secret-scan jobs
+passed. The backend job failed on the missing documentation row, so its later steps
+(coverage, PostgreSQL, migrations, dependency audit) have not yet run there. The
+PostgreSQL and Linux results above predate the last small fixes, to an error
+response and a development setting.
+
+## Load test
+
+`backend/loadtest/run.py` runs the real server in a second process, with local
+stand-ins for speech recognition and synthesis. Each simulated caller streams audio
+in real time, sends replies, and loses its provider connection once.
+
+```bash
+uv run python loadtest/run.py                       # 1, 10, 25 and 50 calls
+uv run python loadtest/run.py --calls 25 --seconds 30
+```
+
+Measured on 20 December 2026: Windows 11, 16 logical processors, Python 3.14.10,
+20 seconds per row, with server and callers on the same machine. Times are
+median / 95th percentile in milliseconds.
+
+| Calls at once | Audio pace | Transcript delivery | First audio of a reply | Recovery after a provider drop | Errors |
+|---|---|---|---|---|---|
+| 1 | 99.8% of real time | 82 / 167 | 18 / 24 | 455 (1 of 1) | 0 |
+| 10 | 99.5% | 53 / 97 | 15 / 25 | 429 / 478 (10 of 10) | 0 |
+| 25 | 99.9% | 50 / 80 | 17 / 27 | 339 / 489 (25 of 25) | 0 |
+| 50 | 99.9% | 48 / 76 | 14 / 27 | 393 / 492 (50 of 50) | 0 |
+
+After every run, no page or provider connection was left open.
+
+**How to read this.** These are the server's own delays. Real calls add the
+provider's and the network's time, which are much larger. The test does not cover
+50 real provider sessions, provider account limits, long calls, or 50 phone calls.
+It is not a capacity promise.
+
+## Manual checks
+
+| Check | Result |
+|---|---|
+| Full flow in Microsoft Edge with a simulated microphone and stand-in providers: register, turn on history, talk, reply, recover from a provider drop, end, read history, reload, sign out | Passed twice on 20 December 2026 |
+| Container image and Compose: health, migrations, non-root user, read-only files, no private files inside, clean stop | Passed on 20 December 2026 |
+| Sign-up through the Vite development server | Passed on 20 December 2026, after fixing a proxy setting that blocked it |
+
+## Not tested
+
+- Real Gnani, language model or Exotel services since this upgrade. One opt-in
+  test calls Gnani and uses credits: `RUN_LIVE=1 uv run python -m unittest tests.test_live_api -v`
+- A physical phone or tablet, Safari or Firefox
+- Screen readers, and translations by native speakers
+- A phone line shared by several users, beyond simulated calls

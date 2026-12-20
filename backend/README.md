@@ -1,31 +1,52 @@
-# divya — backend
+# EchoSaathi backend
 
-Python 3.12+ / asyncio. Serves the built frontend, owns the microphone (or relays
-the page's, in talk mode), relays Gnani.
+Python 3.12+ and asyncio. Serves the web app, accounts and history, and runs live
+conversations between the page or a phone call and the speech providers.
 
-```fish
-cd divya/backend
-cp .env.example .env      # paste your GNANI_API_KEY
+```bash
+cd backend
+cp .env.example .env                      # add your GNANI_API_KEY
 uv sync
-uv run python server.py   # http://localhost:8080
+uv run python server.py                   # http://localhost:8080
+AUTH_REQUIRED=0 uv run python server.py   # no accounts, this computer only
 ```
 
-| File | Job |
+On Windows PowerShell, set the variable first: `$env:AUTH_REQUIRED = "0"`.
+
+| Path | Job |
 |---|---|
-| `server.py` | aiohttp app: static `../web/dist`, `/ws`, orchestration, half-duplex muting, `?mode=talk` |
-| `stt.py` | microphone (or the page's 1024-byte frames) → Prisma v3.0 streaming → callback per sentence |
-| `tts.py` | text → Timbre v3.0 SSE → speaker, or to the page in talk mode; cached by hash |
-| `audio.py` | 1024-byte frame maths, G.711 µ-law (numpy; `audioop` is gone in 3.13+) |
-| `gnani.py` | low-level REST client: `stt_file`, `tts`, `clone_embedding`, `tts_cloned` |
-| `llm.py` | the chip/card model over OpenCode Go (non-Gnani): one reply, one card, or None |
-| `chips.py` | caller-language "please repeat" / "a little slower" table |
-| `exotel.py` | carrier pilot: Exotel AgentStream in, Prisma/Timbre in the middle, opt-in |
-| `probe.py` | one 1,000-char TTS + one 10 s STT call, to read the credit rate |
-| `stream_mic.py` | standalone mic → transcript terminal test |
-| `test_stream_file.py` | replay a wav into the STT socket (no microphone needed) |
-| `talk_replay.py` | replay a wav as the page in talk mode: 1024-byte frames in, the reply audio out |
-| `clone_voice.py` | `build ref.wav` → `embedding.json`, then `say "..."` |
-| `harness/` | Phone-line accuracy: degrade clean audio (band-limit, µ-law, noise) and measure WER against known text |
+| `server.py` | entry point: configuration, logging, TLS |
+| `app/` | the application: `core`, `db`, `services`, `api`, `websocket`, `integrations` |
+| `app/cli.py` | create an account or change a role |
+| `migrations/` | database schema changes (Alembic) |
+| `stt.py` | microphone or the page's 1024-byte frames → Prisma v3.0 streaming, with reconnection |
+| `tts.py` | text → Timbre v3.0 → speaker, page or phone; cached by hash |
+| `llm.py` | suggested replies and summaries: prompts and parsing |
+| `exotel.py` | phone pilot: Exotel AgentStream, routing to the owner's page, hangup |
+| `chips.py` | fixed "please repeat" and "a little slower" phrases by language |
+| `audio.py` | 1024-byte frame maths, G.711 µ-law |
+| `gnani.py` | Gnani HTTP client with retries |
+| `tests/` | unit tests; `tests/platform/` runs the whole app with stand-in providers |
+| `loadtest/` | many simultaneous calls against stand-in providers |
+| `harness/` | phone-line accuracy: degrade clean audio and measure word error rate |
+| `probe.py`, `stream_mic.py`, `test_stream_file.py`, `talk_replay.py`, `clone_voice.py` | manual tools that call the real Gnani API and use credits |
+
+Module boundaries are in [ARCHITECTURE.md](../docs/ARCHITECTURE.md), settings in
+[DEPLOYMENT.md](../docs/DEPLOYMENT.md#settings) and test commands in
+[TESTING.md](../docs/TESTING.md).
+
+## Changing the database
+
+Edit `app/db/models.py`, then create and review a migration:
+
+```bash
+uv run alembic revision --autogenerate -m "describe the change"
+uv run alembic upgrade head
+uv run alembic check
+```
+
+SQLite is migrated when the server starts. PostgreSQL is migrated as a deployment
+step.
 
 ## Measuring phone-line accuracy
 

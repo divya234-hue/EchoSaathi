@@ -1,7 +1,28 @@
 # Architecture
 
-Two processes in development, one in production. The split is not stylistic: the
-API key must not leave the server.
+One backend process serves the web app, the HTTP API and the live connections. In
+development a second process, Vite, serves the page. Provider keys never leave the
+backend.
+
+```mermaid
+flowchart LR
+    PAGE["Web app"] -->|"/api: sign-in, history"| API["app/api"]
+    PAGE <-->|"/ws: audio and messages"| WS["app/websocket"]
+    EXO["Exotel"] <-->|"/exotel/ws"| CAR["exotel.py"]
+    API --> SVC["app/services"]
+    WS --> SVC
+    CAR --> SVC
+    CAR <-->|"the owner's page"| WS
+    SVC --> DB[("PostgreSQL, or SQLite in development")]
+    WS --> STT["stt.py"] <--> PRISMA["Gnani Prisma"]
+    CAR --> STT
+    WS --> TTS["tts.py"] <--> TIMBRE["Gnani Timbre"]
+    CAR --> TTS
+    WS --> LLM["llm.py"] --> MODEL["Chat model"]
+```
+
+Related guides: [HTTP API](API.md), [WebSocket](WEBSOCKET.md),
+[security](SECURITY.md), [deployment](DEPLOYMENT.md).
 
 There are two audio paths, and they differ in *where* the microphone and the
 speaker are. The demo path puts both on the server (D-004). Talk mode
@@ -22,7 +43,7 @@ between themselves and another person in the same room.
   │                          ▼               │
   │                  Prisma v3.0 (wss)       │
   │                          │ transcript    │
-  │  server.Call ◄───────────┘               │
+  │  Call ◄──────────────────┘               │
   │      │  ▲                                │
   │      │  └── reply text ◄─────────────┐   │
   │      ▼                               │   │
@@ -49,7 +70,7 @@ needs no HTTPS, no microphone permission and no tunnel — plain
 >   │ AudioWorklet → 16 kHz    │  1024-byte     │      │ FrameParser          │
 >   │ 1024-byte frames ────────┼───binary──────►│      ▼ 32 ms pump           │
 >   │                          │   over wss     │  Prisma v3.0 (wss)          │
->   │ Web Audio plays Timbre ◄─┼──base64 PCM───┤  Call.on_reply → tts        │
+>   │ Web Audio plays Timbre ◄─┼──base64 PCM───┤  Call → tts.stream_pcm       │
 >   └──────────────────────────┘   `audio`      └────────────────────────────┘
 > ```
 >
@@ -68,17 +89,19 @@ needs no HTTPS, no microphone permission and no tunnel — plain
 ```
 
 This leg is **off unless `EXOTEL_WS_TOKEN` is set**; without it `/exotel/ws`
-answers 503. It exists because the owner wants to ship the real-call pilot, and
-it cannot touch the demo path: the demo uses the server microphone, the carrier
-bridge binds only to the latest open page and refuses a second call. See
+answers 503. A call is shown on the newest open page of the user who owns the
+dialled number, or of the only user when sign-in is off. See
 [`EXOTEL-BRIDGE.md`](EXOTEL-BRIDGE.md) and D-014's second amendment.
 
 ## Request path, in order
-2. `stt.MicSession` pushes them to the asyncio loop and sends them at real-time
+
+1. `sounddevice` captures 16 kHz audio on the server, or the page sends it as
+   binary frames in talk mode.
+2. `stt.py` splits it into 1024-byte frames and sends them at real-time
    cadence (32 ms at 16 kHz) to `wss://api.vachana.ai/stt/v3/stream`.
 3. Prisma closes a VAD segment when it hears ~350 ms of silence and returns one
    final transcript. There are no interim results.
-4. `server.Call.on_transcript` appends the line, pushes it to the page, and
+4. `Call.on_transcript` in `app/websocket/call.py` appends the line, pushes it to the page, and
    starts a best-effort chip request for that line (see below).
 5. The user taps a chip or types; the page sends `{"type":"reply","text":…}`.
 6. `tts.speak` streams Timbre SSE into a `RawOutputStream`, so audio starts
@@ -86,27 +109,36 @@ bridge binds only to the latest open page and refuses a second call. See
    language is `Call.reply_lang` — the caller's last detected one. In talk
    mode `tts.stream_pcm` feeds the same SSE stream to the page as `audio`
    messages and Web Audio plays it on the phone.
-7. `Call.on_reply` reports `speak` with the measured time-to-first-audio and the
+7. The call reports `speak` with the measured time-to-first-audio and the
    language used.
 
 ## Module ownership
 
 | Module | Owns | Must not |
 |---|---|---|
-| `server.py` | HTTP + `/ws`, call state, half-duplex muting, the talk-mode handshake | do audio DSP |
-| `stt.py` | microphone, frame cadence, Prisma socket, `FrameParser`/`BrowserMic` for talk mode | know about TTS |
-| `llm.py` | the chip and card model calls (OpenCode Go), the stable session header, JSON parsing | ever raise into `Call`, or log the key |
-| `exotel.py` | the carrier leg: Exotel AgentStream framing, the page binding, the hangup attempt | log a phone number or a call SID, or run without the token |
-| `chips.py` | the caller-language table for "please repeat" / "a little slower", the 3-chip cap | call the network |
-| `web/src/talk.ts` | AudioWorklet capture (16 kHz, 1024-byte frames) and Web Audio playback | call Gnani, or hold API state |
-| `tts.py` | Timbre SSE, speaker playback, cache | know about the microphone |
+| `server.py` | startup: configuration, logging, TLS | hold application logic |
+| `app/main.py`, `app/middleware.py` | routes, shutdown order, request IDs, headers, error format | know about calls |
+| `app/core/` | settings, logging, errors, metrics, rate limits, passwords and tokens | import routes or services |
+| `app/api/` | HTTP validation, sign-in checks, responses | query the database directly |
+| `app/services/` | accounts, history, phone routes | know about HTTP |
+| `app/db/`, `migrations/` | tables, sessions, schema changes | hold business rules |
+| `app/websocket/handler.py` | admitting a connection, limits, dispatch | hold call state |
+| `app/websocket/call.py` | one conversation: listening, replies, half-duplex muting, summary | do audio DSP |
+| `app/websocket/registry.py` | which pages and phone calls are live, and whose | guess an owner |
+| `app/integrations/chat.py` | the chat model interface, timeout, retry, circuit breaker | hold prompts |
+| `stt.py` | microphone, frame cadence, the Prisma socket and its reconnection | know about TTS |
+| `tts.py` | Timbre streaming, speaker playback, cache | know about the microphone |
+| `llm.py` | prompts and parsing for suggestions and summaries | ever raise into a call, or log the key |
+| `exotel.py` | Exotel framing, routing to a page, hangup | log a phone number, or run without the token |
+| `chips.py` | fixed phrases by language, the three-suggestion limit | call the network |
 | `audio.py` | frame maths, G.711 codecs | own state |
-| `gnani.py` | HTTP calls, retries, key loading | touch audio devices |
-| `harness/degrade.py` | simulating a phone line | call the network |
-| `harness/wer.py` | normalisation, WER/CER | call the network |
+| `gnani.py` | Gnani HTTP calls, retries | touch audio devices |
+| `harness/` | phone-line simulation and accuracy measurement | touch live calls, apart from the simulation |
+| `web/src/ws.ts`, `talk.ts` | the socket and its reconnection; capture and playback | call a provider |
+| `web/src/api.ts`, `auth.tsx` | HTTP calls; the access token, in memory only | store tokens in the browser |
 
-`gnani.py` is the only module that talks to the API over HTTP. `stt.py` is the
-only module that opens the streaming socket. Keep both true.
+The provider modules stay at the top level because the command-line tools and
+tests import them; new code lives in `app/`.
 
 ## WebSocket protocol
 
@@ -117,18 +149,19 @@ One socket at `/ws`, JSON both ways. `web/src/types.ts` is the source of truth.
 | server | `hello` | model names, the call mode (`server` \| `talk`), microphone availability, voice mode and whether the stream is phone-line degraded |
 | server | `transcript` | one final caller sentence, with language and latency |
 | server | `suggest` | 3 reply chips in the caller's detected language: one direct answer, then "please repeat" and "a little slower". Absent when the model is unavailable or slow, so the page keeps its static chips |
+| server | `stt` | the speech-to-text connection is `reconnecting`, `ready` again, or `failed` after its retries |
 | server | `retry` | a segment was too short or too noisy to trust; the caller is asked to repeat |
 | server | `status` | `idle │ listening │ thinking │ speaking` |
 | server | `speak` | a reply finished, with `ttfa_ms` and `cached` |
 | server | `voice` | this call switched to `default` or `cloned` |
 | server | `cloned_voice` | the same switch in the demo toggle's older shape (#21); mirrors `voice` so the switch survives a reload |
 | server | `phone_line` | the microphone transform switched on or off; the page socket stays up (#32) |
-| server | `summary` | end-of-call artefact: who called, what was agreed, what happens next; also written to `cache/summary.json`. The first one is extractive and instant; a second with the same shape may follow with `who/agreed/next` rewritten (same facts, UI language) |
+| server | `summary` | end-of-call artefact: who called, what was agreed, what happens next; without accounts, also written to `cache/summary.json`. The first one is extractive and instant; a second with the same shape may follow with `who/agreed/next` rewritten (same facts, UI language) |
 | server | `audio` | talk mode: one base64 s16le chunk of the reply (16 kHz mono); `final: true` with empty data marks the end of the stream |
 | server | `carrier` | a real inbound call is live on this page (`from` is the masked last four digits) or has ended; while live, its audio is the capture source and the room microphone is closed |
 | server | `capture` | talk mode: `ready` once the Prisma session is open and the page may send frames; `stopped` after the call ends, so the page releases the microphone; `error` if Prisma could not open |
-| server | `error` | human-readable failure, shown in a pill |
-| client | `reply` | speak this text down the line |
+| server | `error` | a failure with a stable `code` and text that is safe to show |
+| client | `reply` | speak this text down the line; an optional `id` stops a resent reply being spoken twice |
 | client | `start_capture` | talk mode's "Start listening" gesture: open the Prisma session, then answer `capture` |
 | client | `set_voice` | switch this call between `default` and `cloned`; the server answers with `voice` and `cloned_voice` |
 | client | `set_cloned_voice` | the demo toggle's older shape (#21); equivalent to `set_voice` |
@@ -143,14 +176,14 @@ adding one does not require a coordinated deploy.
 
 The microphone hears the speaker. Without a guard, the app transcribes its own
 reply and shows it as the caller talking — an echo loop that is obvious on
-camera. `Call.on_reply` therefore sets `mic.muted = True` for the duration of
-playback, and `stt.MicSession.pump` sends digital silence instead of captured
+camera. `Call._reply` therefore sets `mic.muted = True` for the duration of
+playback, and `stt.py` sends digital silence instead of captured
 audio while muted.
 
 Talk mode needs both halves of the same rule, because the speaker is now in the
 same hand as the microphone:
 
-- **Server:** `BrowserMic._pump` sends silence while `muted`, which covers the
+- **Server:** `BrowserMic` sends silence while `muted`, which covers the
   window in which chunks are being sent to the page.
 - **Page:** `talk.ts` drops outgoing frames (`setMuted(true)` on
   `status: speaking`) until the Web Audio player drains the last chunk, so the
@@ -177,33 +210,45 @@ stored microphone permission) changes with it; iOS Safari needs the
 handshake is ~2 s, so frames sent during it are queued (up to
 `BROWSER_QUEUE_FRAMES` = 4 s) rather than dropped.
 
-## Multiple users
+## Users and data
 
-State is per websocket, not per process: `ws_handler` builds one `Call` per
-connection, and nothing in it is broadcast, listed or looked up by anyone else.
-Two pages open two independent transcripts with two Prisma sessions — the
-product does not show one person's call to another.
+Each connection has its own `Call`, so transcripts are never shared. The registry
+looks up pages only by owner, and every history query includes the signed-in user.
 
-What *is* shared, deliberately:
+```mermaid
+erDiagram
+    users ||--o{ refresh_tokens : "signs in with"
+    users ||--o{ conversations : "saves"
+    users ||--o{ phone_calls : "receives"
+    users ||--o{ phone_routes : "answers"
+    conversations ||--o{ messages : "contains"
+```
 
-- **The machine's microphone**, in server mode. Two pages on the demo URL open
-  two capture sessions on the same device and hear the same room. That is the
-  demo's topology, not a distribution model; talk mode gives every phone its own
-  microphone.
-- **`cache/summary.json`**, the last card written. It is an artefact for the
-  demo; no page reads it and it is never sent to another page.
-- **The TTS cache**, keyed by (text, voice, model, rate, language), so a shared
-  clip is identical audio, not shared call data.
+| Table | Holds |
+|---|---|
+| `users` | email, password hash, role, whether to save history |
+| `refresh_tokens` | hashes of issued refresh tokens, grouped by sign-in session |
+| `conversations`, `messages` | finished conversations of users who turned history on |
+| `phone_calls` | time, masked caller number and how the call ended |
+| `phone_routes` | which user answers each phone number |
 
-There is no auth, no database and no call registry (AGENTS.md, "Do not add").
-A real multi-user deployment therefore runs one instance per user or room and
-puts the routing in front of it; it must not be built by adding a global call
-list to this process.
+Deleting a user deletes all of their rows.
+
+Shared between users on purpose: the **speech cache**, keyed by text, voice,
+model, rate and language, and, for operators and administrators, the **server's
+microphone**, which is one physical device.
+
+### One process
+
+Live calls hold sockets and audio in memory, as do WebSocket tickets and rate
+limits. A second process would not see them, so run one. Scaling out would need
+shared call state and routing that sends a phone call to the process holding its
+page. Redis is not used, because it would not solve that by itself.
 
 ## Reply chips and the reply language
 
 The chips are for the **caller's** language, not the UI locale. After a
-transcript, `Call.offer_suggestions` asks the chip model (`llm.py`,
+transcript, the call asks the chip model (`llm.py`,
 [`LLM-NOTES.md`](LLM-NOTES.md)) for one short direct answer in
 `detected_language_code`; `chips.py` puts it first and appends the two safety
 options from a reviewed table for that language. The request runs off the
@@ -220,7 +265,7 @@ non-Hindi reply uses the default Timbre voice, which speaks all ten languages
 
 ## End-of-call card
 
-`Call.end_call` sends `build_summary` — a pure function over the transcript, so
+`Call._end` sends `build_summary` — a pure function over the transcript, so
 the same call always yields the same card — **before** anything else. If
 `llm.available()` (and `SUMMARY_LLM` is not `0`), it then asks the chip model for
 `who/agreed/next` in the **UI locale** (`end_call.lang`, the card is for the
@@ -259,19 +304,25 @@ These are the only numbers that belong in a demo. Anything else is an adjective.
 
 | Failure | Behaviour |
 |---|---|
-| no API key | `gnani.py` exits at import with instructions |
+| no API key | the server does not start, and says which variable to set |
 | no microphone | `hello` carries `mic: false`, UI shows a red pill |
-| TTS 500 (happens on valid input) | `gnani._request` retries 3× with backoff |
+| TTS 500 (happens on valid input) | retried with backoff, as long as no audio has been played |
 | 429 rate limit | same retry path, then surfaces an `error` message |
 | credits exhausted (402) | surfaces `error`; nothing else can be done locally |
-| socket drops | `web/src/ws.ts` reconnects with backoff; mic session restarts |
+| page loses its connection | `web/src/ws.ts` reconnects with backoff and resumes listening; the server starts a new conversation |
+| speech-to-text drops | up to five reconnections; the page shows `reconnecting`, then `ready` or `failed` |
+| page stops reading | closed after 10 s, so one stalled client cannot hold a call |
+| database down | `/readyz` answers 503; sign-in and history fail; calls already open continue, but are not saved |
+| chat model keeps failing | calls to it pause for 30 s after five failures in a row |
 | talk mode, microphone refused | page shows `microphone blocked`; the server side never opened a device |
 | talk mode, no HTTPS/localhost | page refuses before prompting and says the mode needs a secure context |
 | talk mode, browser without AudioWorklet | page says the browser cannot capture; nothing is sent |
 | chip model slow, dead or no key | no `suggest` message; the static locale chips stay on screen and the reply still works |
 | card model slow, dead or no key | the extractive card is already on screen and is the one the user keeps |
 | carrier bridge, no `EXOTEL_WS_TOKEN` | `/exotel/ws` answers 503; the app is exactly the demo build |
-| carrier call, no page open / page has ended | 409, no Prisma session opened, no credits spent |
-| carrier call while one is live | 409; one call, one page (no accounts in this build) |
+| carrier call, nobody has a page open | 409, no Prisma session opened, no credits spent |
+| carrier call to an unknown number, or its owner has no free page | the call is ended and recorded in the log |
+| more calls than `EXOTEL_MAX_CALLS` | 409 |
+| carrier stream never starts, goes silent, or runs over 2 hours | ended after 10 s, 30 s or 2 hours |
 | carrier hangup POST fails or is unconfigured | the media socket still closes (the session ends); the PSTN call is not guaranteed to drop — the UI never claims it did |
 | cloned voice, non-Hindi reply | a `speak` with `lang: bn-IN` (say) uses the default Timbre voice, because the clone has no language parameter |
