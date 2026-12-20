@@ -4,8 +4,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Conversation, User } from "../api";
 import { I18nProvider } from "../i18n";
 import { en } from "../i18n/en";
-import { Dashboard } from "../pages/Dashboard";
+import { Dashboard, pageNumbers } from "../pages/Dashboard";
 import { useRoute } from "../router";
+import { ThemeProvider } from "../theme";
 
 const user: User = {
   id: "u1",
@@ -72,9 +73,11 @@ function Page({ who }: { who: User }) {
 
 function open(who = user) {
   render(
-    <I18nProvider>
-      <Page who={who} />
-    </I18nProvider>,
+    <ThemeProvider>
+      <I18nProvider>
+        <Page who={who} />
+      </I18nProvider>
+    </ThemeProvider>,
   );
   return userEvent.setup();
 }
@@ -82,6 +85,10 @@ function open(who = user) {
 const cards = () => screen.queryAllByRole("heading", { level: 3 }).map((h) => h.textContent);
 const ready = (...names: string[]) => waitFor(() => expect(cards()).toEqual(names));
 const status = () => screen.getByRole("status").textContent;
+const confirmDelete = (actor: ReturnType<typeof userEvent.setup>) =>
+  actor.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: en.history.delete }),
+  );
 const searchBox = () => screen.getByRole<HTMLInputElement>("searchbox", { name: en.history.search });
 
 test("shows when, how long and what was agreed", async () => {
@@ -174,6 +181,27 @@ test("a slow earlier answer never replaces a later one", async () => {
   expect(cards()).toEqual(["School"]);
 });
 
+test("a date shortcut fills in both dates", async () => {
+  const actor = open();
+  await screen.findByText(en.history.empty);
+  expect(screen.getByText(en.history.emptyHint)).toBeTruthy();
+  const week = screen.getByRole("button", { name: en.history.week });
+  await actor.click(week);
+  expect(week.getAttribute("aria-pressed")).toBe("true");
+  await waitFor(() => expect(searches.at(-1)?.get("from")).toBeTruthy());
+  const days =
+    Date.parse(searches.at(-1)?.get("to") ?? "") - Date.parse(searches.at(-1)?.get("from") ?? "");
+  expect(Math.round(days / 86_400_000)).toBe(7);
+  expect(await screen.findByText(en.history.noMatch)).toBeTruthy();
+});
+
+test("page numbers show the ends and the neighbours", () => {
+  expect(pageNumbers(0, 2)).toEqual([0, 1]);
+  expect(pageNumbers(0, 9)).toEqual([0, 1, null, 8]);
+  expect(pageNumbers(4, 9)).toEqual([0, null, 3, 4, 5, null, 8]);
+  expect(pageNumbers(8, 9)).toEqual([0, null, 7, 8]);
+});
+
 test("loads one page at a time", async () => {
   saved = Array.from({ length: 12 }, (_, n) => talk(n));
   const actor = open();
@@ -197,41 +225,43 @@ test("loads one page at a time", async () => {
 
 test("deleting asks first, then updates the list", async () => {
   saved = [talk(1, "Clinic"), talk(2, "School")];
-  const ask = vi.fn(() => false);
-  vi.stubGlobal("confirm", ask);
   const actor = open();
   await ready("Clinic", "School");
   const first = () => screen.getAllByRole("button", { name: en.history.delete })[0];
   await actor.click(first());
-  expect(ask).toHaveBeenCalledWith(en.history.confirmDelete);
+  const dialog = screen.getByRole("dialog", { name: en.history.confirmDelete });
+  expect(document.activeElement?.textContent).toBe(en.actions.cancel); // the safe choice
+  await actor.click(within(dialog).getByRole("button", { name: en.actions.cancel }));
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(saved).toHaveLength(2);
 
-  ask.mockReturnValue(true);
   await actor.click(first());
+  await confirmDelete(actor);
   await ready("School");
   await waitFor(() => expect(status()).toBe(`${en.history.deleted} 1 conversation`));
-  expect(document.activeElement?.textContent).toBe(en.history.saved);
+  await waitFor(() => expect(document.activeElement?.textContent).toBe(en.history.saved));
 });
 
 test("deleting the last row of the last page goes back a page", async () => {
   saved = Array.from({ length: 11 }, (_, n) => talk(n));
-  vi.stubGlobal("confirm", () => true);
   const actor = open();
   await waitFor(() => expect(cards()).toHaveLength(10));
   await actor.click(screen.getByRole("button", { name: en.history.next }));
   await ready("Person 10");
   await actor.click(screen.getByRole("button", { name: en.history.delete }));
+  await confirmDelete(actor);
   await waitFor(() => expect(cards()).toHaveLength(10));
 });
 
 test("a failed deletion is reported and keeps the conversation", async () => {
   saved = [talk(1, "Clinic")];
-  vi.stubGlobal("confirm", () => true);
   intercept = (method) => (method === "DELETE" ? failure(500, "internal_error") : null);
   const actor = open();
   await ready("Clinic");
   await actor.click(screen.getByRole("button", { name: en.history.delete }));
+  await confirmDelete(actor);
   expect((await screen.findByRole("alert")).textContent).toBe(en.errors.unknown);
+  expect(screen.getByRole("dialog")).toBeTruthy(); // still there, to try again or cancel
   expect(cards()).toEqual(["Clinic"]);
 });
 
@@ -264,10 +294,10 @@ test("opens a conversation and returns to the same search", async () => {
 
 test("deletes from the conversation itself, and explains one that is gone", async () => {
   saved = [talk(1, "Clinic")];
-  vi.stubGlobal("confirm", () => true);
   location.hash = "#/dashboard/c1";
   const actor = open();
   await actor.click(await screen.findByRole("button", { name: en.history.delete }));
+  await confirmDelete(actor);
   expect(await screen.findByText(en.history.empty)).toBeTruthy();
 
   location.hash = "#/dashboard/c1";

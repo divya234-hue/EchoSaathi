@@ -1,17 +1,16 @@
-import { useEffect, useState } from "react";
-import { api } from "./api";
+import { useEffect, useRef, useState } from "react";
 import App from "./App";
+import { api, type User } from "./api";
 import { useAuth } from "./auth";
+import { Onboarding } from "./components/Onboarding";
+import { TopBar } from "./components/TopBar";
 import { useI18n } from "./i18n";
 import { Dashboard } from "./pages/Dashboard";
 import { Settings } from "./pages/Settings";
 import { SignIn } from "./pages/SignIn";
-import { useRoute } from "./router";
+import { type Route, useRoute } from "./router";
 
-/**
- * Decides what this visitor may see. The call stays mounted underneath the
- * dashboard and settings, because looking something up must not hang up on anyone.
- */
+/** Decides what this visitor may see. */
 export function Root() {
   const { state, retry } = useAuth();
   const { m } = useI18n();
@@ -19,30 +18,57 @@ export function Root() {
 
   switch (state.status) {
     case "loading":
-      return <Notice text={m.account.loading} />;
+      return <Waiting text={m.account.loading} />;
     case "unreachable":
-      return <Notice text={m.account.unreachable} action={m.notices.tryAgain} onAction={retry} />;
+      return <Waiting text={m.account.unreachable} action={m.notices.tryAgain} onAction={retry} />;
     case "signedOut":
       return <SignIn registrationOpen={state.registrationOpen} expired={state.expired} />;
     case "local":
-      return <App user={null} getTicket={null} />;
-    case "signedIn": {
-      const covered = route.page !== "call";
-      return (
-        // The key gives a different user a new screen, never the last one's call.
-        <div key={state.user.id}>
-          <div inert={covered}>
-            <App user={state.user} getTicket={api.ticket} />
-          </div>
-          {route.page === "dashboard" && <Dashboard user={state.user} id={route.id} />}
-          {route.page === "settings" && <Settings user={state.user} />}
-        </div>
-      );
-    }
+      return <Shell user={null} route={{ page: "call" }} />;
+    case "signedIn":
+      // The key gives a different user a new screen, never the last one's call.
+      return <Shell key={state.user.id} user={state.user} route={route} />;
   }
 }
 
-function Notice({
+/**
+ * The top bar with one page under it. The call stays mounted beneath the
+ * dashboard and settings, because looking something up must not hang up on anyone.
+ */
+function Shell({ user, route }: { user: User | null; route: Route }) {
+  const { m } = useI18n();
+  const [live, setLive] = useState(false);
+  const [tour, setTour] = useState(() => new URLSearchParams(location.search).has("tour"));
+  const { page } = route;
+  const id = route.page === "dashboard" ? route.id : undefined;
+
+  const title = { call: m.nav.call, dashboard: m.history.title, settings: m.settings.title }[page];
+  useEffect(() => {
+    document.title = `${id ? m.history.conversation : title} – EchoSaathi`;
+  }, [title, id, m]);
+
+  // Dashboard and settings move focus to their own heading when they open.
+  const before = useRef(page);
+  useEffect(() => {
+    if (page === "call" && before.current !== "call")
+      document.querySelector<HTMLElement>("main:not([inert])")?.focus();
+    before.current = page;
+  }, [page]);
+
+  return (
+    <div className="shell" data-page={page} data-nav={user !== null}>
+      <TopBar user={user} page={page} live={live} onHelp={() => setTour(true)} />
+      <div className="page-area">
+        <App getTicket={user ? api.ticket : null} covered={page !== "call"} onLive={setLive} />
+        {user && page === "dashboard" && <Dashboard user={user} id={id} />}
+        {user && page === "settings" && <Settings user={user} />}
+      </div>
+      {tour && <Onboarding onClose={() => setTour(false)} />}
+    </div>
+  );
+}
+
+function Waiting({
   text,
   action,
   onAction,
@@ -58,13 +84,15 @@ function Notice({
     return () => window.clearTimeout(timer);
   }, []);
   return (
-    <div className="screen sheet items-center justify-center p-6" role="status">
-      {(waited || action) && <p className="talk-note">{text}</p>}
+    <main className="centered lattice">
+      <p className="note" role="status">
+        {(waited || action) && text}
+      </p>
       {action && (
-        <button type="button" className="btn-primary" onClick={onAction}>
+        <button type="button" className="btn btn-primary" onClick={onAction}>
           {action}
         </button>
       )}
-    </div>
+    </main>
   );
 }

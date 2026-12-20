@@ -1,88 +1,45 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useI18n } from "../i18n";
 import { Mascot } from "./Mascot";
+import { Dialog } from "./ui/Dialog";
 
-export function Onboarding({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
+/** Three steps that explain the app, opened from the menu or with `?tour`. */
+export function Onboarding({ onClose }: { onClose: () => void }) {
   const { m } = useI18n();
   const [step, setStep] = useState(0);
-
-  useEffect(() => {
-    if (!open) return;
-    setStep(0);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   const steps = m.tour.steps;
-  const s = steps[step];
+  const { title, body, state } = steps[step];
   const last = step === steps.length - 1;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-paper/85 p-4 backdrop-blur-sm sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="tour-title"
-    >
-      <div className="anim-in tour-sheet">
-        <div className="mb-4 flex justify-center">
-          <Mascot state={s.state} size={96} />
+    <Dialog labelledBy="tour-title" onClose={onClose}>
+      <div className="grid justify-items-center gap-4 text-center">
+        <Mascot state={state} size={96} />
+        <div aria-live="polite" className="grid gap-3">
+          <h2 id="tour-title" className="title">
+            {title}
+          </h2>
+          <p className="note">{body}</p>
         </div>
-
-        <h2
-          id="tour-title"
-          className="text-center display text-2xl leading-snug text-ink"
-        >
-          {s.title}
-        </h2>
-        <p className="mt-1 text-center font-indic text-[12px] tracking-[0.02em] text-muted">
-          {s.caption}
+        <p className="small" aria-hidden="true">
+          {step + 1} / {steps.length}
         </p>
-        <p className="mt-4 text-center font-indic text-lg leading-relaxed text-muted">
-          {s.body}
-        </p>
-
-        <div className="mt-6 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-11 px-2 text-sm text-muted underline underline-offset-4 hover:text-ink"
-          >
+      </div>
+      <div className="dialog-actions">
+        {!last && (
+          <button type="button" className="btn" onClick={onClose}>
             {m.tour.skip}
           </button>
-
-          <div className="flex items-center gap-1.5" aria-hidden="true">
-            {steps.map((_, i) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: the steps are fixed
-                key={i}
-                className={`h-1.5 rounded-full transition-all ${
-                  i === step ? "w-5 bg-accent-text" : "w-1.5 bg-line"
-                }`}
-              />
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => (last ? onClose() : setStep(step + 1))}
-            className="btn-primary"
-          >
-            {last ? m.tour.start : m.tour.next}
-          </button>
-        </div>
+        )}
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-autofocus
+          onClick={() => (last ? onClose() : setStep(step + 1))}
+        >
+          {last ? m.tour.start : m.tour.next}
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }

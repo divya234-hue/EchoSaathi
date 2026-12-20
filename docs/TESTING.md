@@ -43,7 +43,7 @@ TEST_DATABASE_URL=postgresql+asyncpg://postgres:test@localhost:5432/test \
 | Phone calls | `platform/test_carrier.py`, `test_exotel.py` | Routing by number, timeouts, hangup, masked numbers |
 | Call privacy | `platform/test_call_privacy.py` | No call record while history is off, including changes during a call and a slow hangup; owners, earlier records, account deletion |
 | Platform | `platform/test_platform.py` | Settings, log redaction, headers, migrations, health, metrics |
-| Web app | `web/src/test/` | Token refresh, reconnection, sign-in screens, dashboard search, paging, deletion and failures |
+| Web app | `web/src/test/` | Token refresh, reconnection, sign-in errors, reply states, microphone pause, navigation, settings, dashboard search, paging, deletion and failures |
 
 ## Results
 
@@ -55,7 +55,7 @@ Run on 20 December 2026.
 | Backend, Linux container | The same 347 tests, two runs, same result |
 | Backend, PostgreSQL 17 | 112 platform tests passed; migrations match the models |
 | Statement coverage | 90% (63% before the upgrade, including the command-line tools that are now left out) |
-| Web app | 37 tests passed; lint, types and build clean |
+| Web app | 47 tests passed; lint, types and build clean |
 | `ruff`, `mypy` | Clean |
 | `pip-audit`, `bun audit` | No known vulnerabilities |
 
@@ -103,6 +103,7 @@ It is not a capacity promise.
 |---|---|
 | Full flow in Microsoft Edge with a simulated microphone and stand-in providers: register, turn on history, talk, reply, recover from a provider drop, end, read history, reload, sign out | Passed twice on 20 December 2026 |
 | Dashboard in Microsoft Edge with the real server and sample conversations, at 320, 390 and 1280 pixels wide: search in English and Hindi, dates, paging, reading, deletion. `axe-core` found no WCAG A or AA violations in the three themes | Passed on 20 December 2026 |
+| Redesigned web app in Microsoft Edge, with the real server for accounts and history and a scripted call: 4 languages, 3 themes, widths from 320 to 1366 pixels, 200% text, high contrast, keyboard focus, lost connection, simulated microphone. Details in [FRONTEND.md](FRONTEND.md#5-accessibility-results) | Passed on 20 December 2026; no `axe-core` violations |
 | Container image and Compose: health, migrations, non-root user, read-only files, no private files inside, clean stop | Passed on 20 December 2026 |
 | Sign-up through the Vite development server | Passed on 20 December 2026, after fixing a proxy setting that blocked it |
 

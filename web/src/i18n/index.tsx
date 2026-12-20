@@ -40,6 +40,8 @@ function initialLocale(): Locale {
 
 type I18nValue = {
   locale: Locale;
+  /** For `Intl`: this language with the digits 0–9 that the sentences use. */
+  formats: string;
   m: Messages;
   setLocale: (locale: Locale) => void;
 };
@@ -62,7 +64,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const setLocale = useCallback((next: Locale) => setLocaleState(next), []);
 
   const value = useMemo(
-    () => ({ locale, m: DICTS[locale], setLocale }),
+    () => ({ locale, formats: `${locale}-u-nu-latn`, m: DICTS[locale], setLocale }),
     [locale, setLocale],
   );
 

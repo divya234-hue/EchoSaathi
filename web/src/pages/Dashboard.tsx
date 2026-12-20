@@ -2,18 +2,20 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import {
   api,
   type Conversation,
-  type ConversationDetail,
   type Filters,
-  type Page,
+  type Page as ResultPage,
   type PhoneCall,
   type User,
 } from "../api";
-import { Sheet } from "../components/Sheet";
-import { errorText } from "../errorText";
+import { Mascot } from "../components/Mascot";
+import { Page } from "../components/Page";
+import { ConfirmDialog } from "../components/ui/Dialog";
+import { Icon } from "../components/ui/Icon";
+import { Notice } from "../components/ui/Notice";
 import { useI18n } from "../i18n";
-
-const TYPING_PAUSE_MS = 300;
-const NO_FILTERS: Filters = { q: "", from: "", to: "" };
+import { ConversationPage } from "./Conversation";
+import { FilterForm, NO_FILTERS } from "./FilterForm";
+import { Failure, Loading, TalkFacts, useFormat } from "./parts";
 
 /** The signed-in user's saved conversations: find, read and delete them. */
 export function Dashboard({ user, id }: { user: User; id?: string }) {
@@ -21,59 +23,16 @@ export function Dashboard({ user, id }: { user: User; id?: string }) {
   // Held here so that reading one conversation does not lose the search.
   const [filters, setFilters] = useState(NO_FILTERS);
   const [page, setPage] = useState(0);
-  return (
-    // A new key moves focus to the heading, as a real page change would.
-    <Sheet key={id ?? "list"} title={id ? m.history.conversation : m.history.title} wide>
-      {id ? (
-        <Detail id={id} />
-      ) : (
-        <Overview
-          user={user}
-          filters={filters}
-          page={page}
-          onFilters={(next) => {
-            setFilters(next);
-            setPage(0);
-          }}
-          onPage={setPage}
-        />
-      )}
-    </Sheet>
-  );
-}
+  const search = useCallback((next: Filters) => {
+    setFilters(next);
+    setPage(0);
+  }, []);
 
-function useFormat() {
-  const { locale } = useI18n();
-  const unit = (value: number, name: "hour" | "minute" | "second") =>
-    new Intl.NumberFormat(locale, { style: "unit", unit: name, unitDisplay: "short" }).format(
-      value,
-    );
-  return {
-    when: (iso: string) =>
-      new Date(iso).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }),
-    duration: (from: string, to: string) => {
-      const seconds = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
-      if (seconds < 60) return unit(seconds, "second");
-      const minutes = Math.round(seconds / 60);
-      if (minutes < 60) return unit(minutes, "minute");
-      const rest = minutes % 60;
-      const hours = unit(Math.floor(minutes / 60), "hour");
-      return rest ? `${hours} ${unit(rest, "minute")}` : hours;
-    },
-  };
-}
-
-function Failure({ error, retry }: { error: unknown; retry?: () => void }) {
-  const { m } = useI18n();
+  if (id) return <ConversationPage key={id} id={id} />;
   return (
-    <div role="alert">
-      <p className="form-error">{errorText(error, m)}</p>
-      {retry && (
-        <button type="button" className="link" onClick={retry}>
-          {m.notices.tryAgain}
-        </button>
-      )}
-    </div>
+    <Page title={m.history.title}>
+      <Overview user={user} filters={filters} page={page} onFilters={search} onPage={setPage} />
+    </Page>
   );
 }
 
@@ -91,14 +50,15 @@ function Overview({
   onPage: (page: number) => void;
 }) {
   const { m } = useI18n();
-  const [found, setFound] = useState<Page<Conversation> | null>(null);
+  const [found, setFound] = useState<ResultPage<Conversation> | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<unknown>(null);
-  const [deleteError, setDeleteError] = useState<unknown>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const results = useRef<HTMLHeadingElement>(null);
+  /** A new page was asked for, so show its first row rather than its last. */
+  const turning = useRef(false);
 
   const filtering = Boolean(filters.q.trim() || filters.from || filters.to);
   // ISO dates sort as text.
@@ -129,35 +89,25 @@ function Overview({
     };
   }, [filters, page, attempt, backwards]);
 
-  const remove = async (id: string) => {
-    if (!window.confirm(m.history.confirmDelete)) return;
-    setDeleting(id);
-    setDeleted(false);
-    setDeleteError(null);
-    try {
-      await api.deleteConversation(id);
-      setDeleted(true);
-      setAttempt((n) => n + 1);
-      results.current?.focus(); // the button that had focus is about to disappear
-    } catch (reason) {
-      setDeleteError(reason);
-    } finally {
-      setDeleting(null);
-    }
-  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when new results are shown
+  useEffect(() => {
+    if (!turning.current) return;
+    turning.current = false;
+    results.current?.scrollIntoView({ block: "start" });
+  }, [found]);
 
-  const pages = found ? Math.max(1, Math.ceil(found.total / found.limit)) : 1;
-  const shown = found ? found.offset / found.limit : 0; // not `page`, which may be loading
-  const items = error === null && !backwards ? (found?.items ?? []) : [];
+  const usable = error === null && !backwards;
+  const items = usable ? (found?.items ?? []) : [];
+  const turnTo = (next: number) => {
+    turning.current = true;
+    onPage(next);
+  };
 
   return (
     <>
-      <section className="notice-card" aria-label={m.settings.saveHistory}>
-        <p>{user.save_history ? m.history.on : m.history.off}</p>
-        <a className="link" href="#/settings">
-          {m.history.openSettings}
-        </a>
-      </section>
+      <Notice action={{ label: m.history.openSettings, href: "#/settings" }}>
+        {user.save_history ? m.history.on : m.history.off}
+      </Notice>
 
       <FilterForm
         filters={filters}
@@ -170,48 +120,135 @@ function Overview({
       />
 
       <section aria-labelledby="results-title" aria-busy={busy}>
-        <h2 id="results-title" ref={results} tabIndex={-1} className="section-title">
-          {m.history.saved}
-        </h2>
-        <p role="status" className="status-line">
-          {deleted && `${m.history.deleted} `}
-          {busy
-            ? m.account.loading
-            : found && error === null && !backwards && m.history.found(found.total)}
-        </p>
-        {deleteError !== null && <Failure error={deleteError} />}
+        <div className="results-head">
+          <h2 id="results-title" ref={results} tabIndex={-1} className="heading">
+            {m.history.saved}
+          </h2>
+          <p role="status" className="small">
+            {deleted && `${m.history.deleted} `}
+            {busy ? m.account.loading : found && usable && m.history.found(found.total)}
+          </p>
+        </div>
         {error !== null && <Failure error={error} retry={() => setAttempt((n) => n + 1)} />}
-
-        {found && !busy && error === null && !backwards && found.total === 0 && (
-          <p className="empty-body">{filtering ? m.history.noMatch : m.history.empty}</p>
+        {busy && !found && <Loading cards={3} />}
+        {found && !busy && usable && found.total === 0 && (
+          <Nothing filtering={filtering} saving={user.save_history} />
         )}
         <ul className="cards">
           {items.map((talk) => (
-            <TalkCard
-              key={talk.id}
-              talk={talk}
-              busy={deleting === talk.id}
-              onDelete={() => void remove(talk.id)}
-            />
+            <TalkCard key={talk.id} talk={talk} onDelete={() => setAsking(talk.id)} />
           ))}
         </ul>
-        {items.length > 0 && pages > 1 && (
-          <nav className="pager" aria-label={m.history.pages}>
-            <PageButton disabled={page === 0 || busy} onClick={() => onPage(page - 1)}>
-              {m.history.previous}
-            </PageButton>
-            <span>{m.history.page(shown + 1, pages)}</span>
-            <PageButton disabled={page + 1 >= pages || busy} onClick={() => onPage(page + 1)}>
-              {m.history.next}
-            </PageButton>
-          </nav>
+        {found && items.length > 0 && found.total > found.limit && (
+          <Pager found={found} page={page} busy={busy} onPage={turnTo} />
         )}
       </section>
 
       <div hidden={filtering}>
         <PhoneCalls />
       </div>
+
+      {asking && (
+        <ConfirmDialog
+          title={m.history.confirmDelete}
+          confirm={m.history.delete}
+          onClose={() => setAsking(null)}
+          onConfirm={async () => {
+            await api.deleteConversation(asking);
+            setAsking(null);
+            setDeleted(true);
+            setAttempt((n) => n + 1);
+            // The button that asked is about to disappear with its card.
+            window.setTimeout(() => results.current?.focus());
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/** Says why there is nothing here, and what would change that. */
+function Nothing({ filtering, saving }: { filtering: boolean; saving: boolean }) {
+  const { m } = useI18n();
+  if (filtering)
+    return (
+      <div className="nothing">
+        <Mascot state="unsure" size={84} />
+        <p className="note">{m.history.noMatch}</p>
+      </div>
+    );
+  return (
+    <div className="nothing">
+      <Mascot size={84} />
+      <p className="heading">{m.history.empty}</p>
+      <p className="note">{saving ? m.history.emptyHint : m.history.offHint}</p>
+      {saving && (
+        <a className="btn" href="#/">
+          {m.history.start}
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** The first, the last, and the pages around this one; null is a gap between them. */
+export function pageNumbers(current: number, count: number): (number | null)[] {
+  const shown = [...new Set([0, current - 1, current, current + 1, count - 1])]
+    .filter((page) => page >= 0 && page < count)
+    .sort((a, b) => a - b);
+  return shown.flatMap((page, index) =>
+    index > 0 && page - shown[index - 1] > 1 ? [null, page] : [page],
+  );
+}
+
+function Pager({
+  found,
+  page,
+  busy,
+  onPage,
+}: {
+  found: ResultPage<Conversation>;
+  page: number;
+  busy: boolean;
+  onPage: (page: number) => void;
+}) {
+  const { m } = useI18n();
+  const pages = Math.ceil(found.total / found.limit);
+  const shown = found.offset / found.limit; // not `page`, which may be loading
+  const last = Math.min(found.offset + found.items.length, found.total);
+  return (
+    <nav className="pager" aria-label={m.history.pages}>
+      <PageButton disabled={page === 0 || busy} onClick={() => onPage(page - 1)}>
+        {m.history.previous}
+      </PageButton>
+      <div className="pager-numbers">
+        {pageNumbers(shown, pages).map((number, index) =>
+          number === null ? (
+            // biome-ignore lint/suspicious/noArrayIndexKey: at most two gaps, in fixed places
+            <span key={`gap-${index}`}>…</span>
+          ) : (
+            <button
+              key={number}
+              type="button"
+              className="btn"
+              aria-label={m.history.page(number + 1, pages)}
+              aria-current={number === shown ? "page" : undefined}
+              onClick={() => !busy && number !== shown && onPage(number)}
+            >
+              {number + 1}
+            </button>
+          ),
+        )}
+      </div>
+      <p className="small text-center">
+        <span>{m.history.page(shown + 1, pages)}</span>
+        <br />
+        <span>{m.history.range(found.offset + 1, last, found.total)}</span>
+      </p>
+      <PageButton disabled={page + 1 >= pages || busy} onClick={() => onPage(page + 1)}>
+        {m.history.next}
+      </PageButton>
+    </nav>
   );
 }
 
@@ -228,7 +265,7 @@ function PageButton({
   return (
     <button
       type="button"
-      className="btn-quiet"
+      className="btn"
       aria-disabled={disabled}
       onClick={() => {
         if (!disabled) onClick();
@@ -239,141 +276,38 @@ function PageButton({
   );
 }
 
-function FilterForm({
-  filters,
-  filtering,
-  backwards,
-  onChange,
-}: {
-  filters: Filters;
-  filtering: boolean;
-  backwards: boolean;
-  onChange: (filters: Filters) => void;
-}) {
-  const { m } = useI18n();
-  const [text, setText] = useState(filters.q);
-  const search = useRef<HTMLInputElement>(null);
-
-  // Any other change sends the text too, and restarts this with nothing left to send.
-  useEffect(() => {
-    if (text === filters.q) return;
-    const timer = window.setTimeout(() => onChange({ ...filters, q: text }), TYPING_PAUSE_MS);
-    return () => window.clearTimeout(timer);
-  }, [text, filters, onChange]);
-
-  return (
-    <form
-      role="search"
-      className="filters"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (text !== filters.q) onChange({ ...filters, q: text });
-      }}
-    >
-      <label className="field filters-text">
-        {m.history.search}
-        <input
-          ref={search}
-          className="composer-input"
-          type="search"
-          maxLength={100}
-          autoComplete="off"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </label>
-      {(["from", "to"] as const).map((end) => (
-        <label key={end} className="field">
-          {m.history[end]}
-          <input
-            className="composer-input"
-            type="date"
-            value={filters[end]}
-            aria-invalid={backwards}
-            aria-describedby={backwards ? "date-error" : undefined}
-            onChange={(e) => onChange({ ...filters, q: text, [end]: e.target.value })}
-          />
-        </label>
-      ))}
-      {backwards && (
-        <p id="date-error" role="alert" className="form-error filters-wide">
-          {m.history.badDates}
-        </p>
-      )}
-      {(filtering || text) && (
-        <button
-          type="button"
-          className="link filters-wide"
-          onClick={() => {
-            setText("");
-            onChange(NO_FILTERS);
-            search.current?.focus();
-          }}
-        >
-          {m.history.clear}
-        </button>
-      )}
-    </form>
-  );
-}
-
-function TalkCard({
-  talk,
-  busy,
-  onDelete,
-}: {
-  talk: Conversation;
-  busy: boolean;
-  onDelete: () => void;
-}) {
+function TalkCard({ talk, onDelete }: { talk: Conversation; onDelete: () => void }) {
   const { m } = useI18n();
   const { when } = useFormat();
   const title = `talk-${talk.id}`;
   return (
     <li className="card">
-      <h3 className="card-title">
-        <a id={title} href={`#/dashboard/${talk.id}`}>
+      <h3 className="heading">
+        <a id={title} className="card-link" href={`#/dashboard/${talk.id}`}>
           {talk.summary?.who || when(talk.started_at)}
         </a>
       </h3>
-      <Facts talk={talk} />
+      <TalkFacts talk={talk} />
       {talk.summary && (
-        <dl className="card-summary">
-          <dt className="summary-label">{m.summary.agreed}</dt>
+        <dl>
+          <dt>{m.summary.agreed}</dt>
           <dd>{talk.summary.agreed}</dd>
-          <dt className="summary-label">{m.summary.next}</dt>
+          <dt>{m.summary.next}</dt>
           <dd>{talk.summary.next}</dd>
         </dl>
       )}
-      <button
-        type="button"
-        className="link card-delete"
-        aria-describedby={title}
-        disabled={busy}
-        onClick={onDelete}
-      >
-        {m.history.delete}
-      </button>
+      <div className="card-foot">
+        <button
+          type="button"
+          className="link card-delete ml-auto"
+          aria-describedby={title}
+          onClick={onDelete}
+        >
+          <Icon name="trash" />
+          {m.history.delete}
+        </button>
+      </div>
     </li>
-  );
-}
-
-function Facts({ talk }: { talk: Conversation }) {
-  const { m } = useI18n();
-  const { when, duration } = useFormat();
-  return (
-    <p className="card-facts">
-      <time dateTime={talk.started_at}>{when(talk.started_at)}</time>
-      {" · "}
-      <span>
-        <span className="sr-only">{m.history.duration}: </span>
-        {duration(talk.started_at, talk.ended_at)}
-      </span>
-      {" · "}
-      <span>{m.history[talk.channel]}</span>
-      {" · "}
-      <span>{m.summary.turns(talk.turns)}</span>
-    </p>
   );
 }
 
@@ -408,108 +342,38 @@ function PhoneCalls() {
   if (total === 0 && error === null) return null; // most people have no phone line
   return (
     <section aria-labelledby="calls-title">
-      <h2 id="calls-title" className="section-title">
-        {m.history.phoneCalls}
-      </h2>
-      <ul className="rows">
-        {items.map((call) => (
-          <li key={call.id} className="row">
-            <span>{call.caller_masked}</span>
-            <small>
-              {when(call.started_at)} · {duration(call.started_at, call.ended_at)}
-            </small>
-          </li>
-        ))}
-      </ul>
+      <div className="results-head">
+        <h2 id="calls-title" className="heading">
+          {m.history.phoneCalls}
+        </h2>
+      </div>
+      {items.length > 0 && (
+        <ul className="rows">
+          {items.map((call) => (
+            <li key={call.id} className="row">
+              <span className="with-icon">
+                <Icon name="phone" />
+                {call.caller_masked}
+              </span>
+              <span className="talk-facts">
+                <time dateTime={call.started_at}>{when(call.started_at)}</time>
+                <span>{duration(call.started_at, call.ended_at)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {error !== null && <Failure error={error} retry={() => void more(items.length)} />}
       {error === null && items.length < total && (
         <button
           type="button"
-          className="link"
-          disabled={busy}
-          onClick={() => void more(items.length)}
+          className="btn mt-3"
+          aria-disabled={busy}
+          onClick={() => !busy && void more(items.length)}
         >
           {m.history.more}
         </button>
       )}
     </section>
-  );
-}
-
-function Detail({ id }: { id: string }) {
-  const { m } = useI18n();
-  const [talk, setTalk] = useState<ConversationDetail | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(() => {
-    setError(null);
-    api.conversation(id).then(setTalk, setError);
-  }, [id]);
-  useEffect(load, [load]);
-
-  const remove = async () => {
-    if (!window.confirm(m.history.confirmDelete)) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.deleteConversation(id);
-      location.hash = "#/dashboard";
-    } catch (reason) {
-      setError(reason);
-      setBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <a className="link" href="#/dashboard">
-        ← {m.history.back}
-      </a>
-      {error !== null && <Failure error={error} retry={talk ? undefined : load} />}
-      {!talk && error === null && (
-        <p role="status" className="status-line">
-          {m.account.loading}
-        </p>
-      )}
-      {talk && (
-        <article className="reading">
-          {talk.summary && <h2 className="card-title">{talk.summary.who}</h2>}
-          <Facts talk={talk} />
-          {talk.summary && (
-            <dl className="summary-card my-4">
-              {(["agreed", "next"] as const).map((part) => (
-                <div key={part} className="summary-row">
-                  <dt className="summary-label">{m.summary[part]}</dt>
-                  <dd className="summary-value summary-full">{talk.summary?.[part]}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          <h2 className="section-title">{m.history.transcript}</h2>
-          <ul className="turns">
-            {talk.messages.map((line, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a saved transcript never reorders
-              <li key={index} className={`bubble bubble-${line.speaker}`}>
-                <span className="sr-only">
-                  {line.speaker === "me" ? m.history.me : m.history.caller}:{" "}
-                </span>
-                <p className="bubble-text" lang={line.lang ?? undefined}>
-                  {line.text}
-                </p>
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            className="btn-primary btn-danger mt-5"
-            disabled={busy}
-            onClick={remove}
-          >
-            {m.history.delete}
-          </button>
-        </article>
-      )}
-    </>
   );
 }

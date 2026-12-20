@@ -72,6 +72,9 @@ export class Talk {
   private readonly node: AudioWorkletNode;
   private readonly player: PcmPlayer;
   private muted = false;
+  private paused = false;
+  /** How loud the last 32 ms were, 0 to 1. Zero whenever nothing is being sent. */
+  level = 0;
 
   private constructor(
     ctx: AudioContext,
@@ -137,6 +140,7 @@ export class Talk {
         if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
       };
       node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+        talk.level = talk.muted || talk.paused ? 0 : loudness(event.data);
         if (!talk.muted) options.onFrame(event.data);
       };
       return talk;
@@ -158,6 +162,15 @@ export class Talk {
   /** Half-duplex: stop sending frames while our own reply plays. */
   setMuted(muted: boolean) {
     this.muted = muted;
+  }
+
+  /**
+   * The user's own pause. The device itself goes silent, so nothing said
+   * meanwhile leaves this page; silent frames keep the call's timing.
+   */
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    for (const track of this.stream.getAudioTracks()) track.enabled = !paused;
   }
 
   /** Queue one base64 PCM chunk of Timbre audio. */
@@ -188,6 +201,15 @@ export class TalkError extends Error {
     super(`talk mode: ${kind}`);
     this.kind = kind;
   }
+}
+
+/** Average level of a frame, stretched so that ordinary speech fills the meter. */
+function loudness(frame: ArrayBuffer): number {
+  const samples = new Int16Array(frame);
+  let sum = 0;
+  for (const sample of samples) sum += sample * sample;
+  const rms = Math.sqrt(sum / samples.length) / 32768;
+  return Math.min(1, Math.sqrt(rms * 4));
 }
 
 /** Schedules s16le PCM chunks back to back through Web Audio. */

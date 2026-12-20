@@ -10,7 +10,8 @@ providers, real phone calls or physical devices since the changes.
 
 **Update, 20 December 2026:** the history page became a dashboard with search and
 date filters ([section 13](#13-dashboard-update)), and phone call records now follow
-the history setting ([section 14](#14-call-record-privacy)). Sections 1–12 describe
+the history setting ([section 14](#14-call-record-privacy)). The web app was then
+redesigned ([section 15](#15-frontend-upgrade)). Sections 1–12 describe
 the first upgrade, and their figures are from that time.
 
 ## 1. Original architecture and problems
@@ -233,3 +234,29 @@ no record in EchoSaathi. Operators who need a full call log should use Exotel's.
 **Tests.** Eleven backend integration tests were added. Nine of them failed before the
 change. All 347 backend tests (one skipped) and all 37 frontend tests pass; see
 [TESTING.md](TESTING.md#results).
+
+## 15. Frontend upgrade
+
+The audit, plan, design system and detailed results are in [FRONTEND.md](FRONTEND.md).
+The server, its API and the dependencies did not change.
+
+| Phase | Completed |
+|---|---|
+| 1 Audit | 27 findings and a plan, written before any change |
+| 2 Design system | Shared sizes, colours and components; layouts from 320 px up |
+| 3 Dashboard | Navigation, account menu, date shortcuts, page numbers, clearer empty and error states, translated delete dialog |
+| 4 Live call | Follows new words; status of every reply with "Say again"; marked connection gaps; microphone level and pause; two columns on wide screens |
+| 5 Sign-in | Errors beside their fields, "Show password", language and theme before sign-in |
+| 6 Accessibility | Visible focus, high contrast, 200% text, names for screen readers |
+| 7 Quality | 10 tests added and existing ones updated for the new screens |
+
+**Moved, not removed.** The phone-line and cloned-voice switches are now under "Call
+options" during a call.
+
+**Tests.** All 47 frontend and 347 backend tests (one skipped) pass, and types, lint
+and the production build are clean. 96 axe-core scans across languages, themes and
+sizes found no violations.
+
+**Not done.** Password reset has no screen, because the server does not support it.
+The app has not been tried on a physical phone, in Safari or Firefox, with a screen
+reader or with real providers. New translations need native review.

@@ -7,7 +7,7 @@ unchanged. This is the feature for when the laptop is not there.
 
 | Start | After the tap |
 |---|---|
-| ![Start listening, in Hindi](../docs/screenshots/talk-start.png) | ![A transcript and a spoken reply on the phone](../docs/screenshots/talk-mode.png) |
+| ![The microphone is off, with a Start listening button](screenshots/frontend-mic-off.png) | ![The microphone is on, with a sound level and a Pause button](screenshots/frontend-mic-on.png) |
 
 ## Why
 
@@ -58,7 +58,10 @@ a secure context — but a phone on the LAN is not.
    reply plays** — that is half-duplex, not a bug (D-005).
 5. `कॉल खत्म करें` ends the session and shows the same summary card.
 
-The two demo toggles still work in this mode: *फ़ोन लाइन* re-paces the page's
+**Pause mic** stops capture on this device without ending the call; the server then
+receives silence.
+
+The two demo toggles, under **Call options**, still work in this mode: *फ़ोन लाइन* re-paces the page's
 16 kHz frames through the same 8 kHz µ-law transform, and *मेरी आवाज़* uses the
 cloned voice (still Hindi only, D-012).
 
@@ -161,6 +164,6 @@ State this plainly; none of these were tested.
 | Tapping "Start listening" changes nothing, note says HTTPS | `window.isSecureContext` is false | open over `https://` (tunnel or `--tls`) or `localhost` |
 | Note says the browser cannot capture | no `getUserMedia`/`AudioWorklet` | use Chrome, Edge, Safari 14.1+, or Firefox on Android |
 | Note says the microphone was blocked | permission denied for this origin | allow it in site settings, reload; a new tunnel URL asks again |
-| "Starting…" then the error pill | the Prisma socket failed to open | check the key and network, then press Try again |
+| "Starting…" then an error message | the Prisma socket failed to open | check the key and network, then press Try again |
 | No transcript, frames flowing | the server logs a `call.audio` event at close, with `frames_in` | if it is missing, no audio arrived |
 | Reply is silent but the bubble appears | `AudioContext` suspended (iOS backgrounding) | tap again on the page; the player resumes on a gesture |

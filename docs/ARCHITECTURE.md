@@ -134,6 +134,7 @@ dialled number, or of the only user when sign-in is off. See
 | `audio.py` | frame maths, G.711 codecs | own state |
 | `gnani.py` | Gnani HTTP calls, retries | touch audio devices |
 | `harness/` | phone-line simulation and accuracy measurement | touch live calls, apart from the simulation |
+| `web/src/call/` | the state of one call, and the parts of its screen ([FRONTEND.md](FRONTEND.md)) | open a socket or device directly |
 | `web/src/ws.ts`, `talk.ts` | the socket and its reconnection; capture and playback | call a provider |
 | `web/src/api.ts`, `auth.tsx` | HTTP calls; the access token, in memory only | store tokens in the browser |
 

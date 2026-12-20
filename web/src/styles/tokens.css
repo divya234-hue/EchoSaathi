@@ -1,0 +1,162 @@
+/*
+ * "Halftone Relay" — the chat surface is a dot screen, not a sheet of paper.
+ *
+ * A lattice of round dots is the ground; every panel is a flat hole punched in
+ * it; edges either dissolve into ground-coloured dots or step in chamfers. One
+ * accent marks audio moving: the mascot's arcs, the reply block, the send
+ * button.
+ *
+ * Three grounds, one language (D-016):
+ *   Peacock  — near-black field, acid-lime signal   (the demo frame)
+ *   Lime Wash— bone field, lime signal, dark green ink (daylight)
+ *   Slate    — deep teal field, gold signal          (quiet, evening)
+ *
+ * Contrast is measured per theme, not eyeballed: body text on its ground is
+ * ≥15:1, secondary text ≥8.6:1, reply text on the accent block ≥8.2:1. `--line` only
+ * separates surfaces; anything a person operates is outlined in `--control`,
+ * which is ≥3.3:1 on every surface it sits on.
+ */
+:root,
+[data-theme="peacock"] {
+  color-scheme: dark;
+  --paper: #0b110a;
+  --surface: #11190f;
+  --surface-2: #1a2416;
+  --line: #26341d;
+  --control: #66785a;
+  --ink: #f2f5e4;
+  --muted: #c3cfb0;
+  --accent: #c9f05c;
+  --accent-ink: #0e1408;
+  --accent-text: #c9f05c;
+  --accent-soft: #1b2a16;
+  --primary: #c9f05c;
+  --primary-ink: #0e1408;
+  --on-primary-muted: #2b3418;
+  --on-ink-muted: #c3cfb0;
+  --ok: #9fd7b8;
+  --warn: #e4694a;
+  --warn-soft: #3a241b;
+  --lattice: #2b3f21;
+  --shadow-pop: 0 18px 40px -20px rgb(0 0 0 / 0.6);
+}
+
+[data-theme="limewash"] {
+  color-scheme: light;
+  --paper: #f1eddd;
+  --surface: #fbf8ec;
+  --surface-2: #e8e3cf;
+  --line: #d5ceb9;
+  --control: #757258;
+  --ink: #17231a;
+  --muted: #3d4b3b;
+  --accent: #b7db4b;
+  --accent-ink: #161b0a;
+  --accent-text: #2f4a16;
+  --accent-soft: #e3e9cf;
+  --primary: #b7db4b;
+  --primary-ink: #161b0a;
+  --on-primary-muted: #39420c;
+  --on-ink-muted: #c6d0c0;
+  --ok: #2c6b4f;
+  --warn: #a54d18;
+  --warn-soft: #f3e2d6;
+  --lattice: #bebba0;
+  --shadow-pop: 0 18px 40px -20px rgb(23 37 28 / 0.35);
+}
+
+[data-theme="slate"] {
+  color-scheme: dark;
+  --paper: #08201e;
+  --surface: #0c2a27;
+  --surface-2: #123530;
+  --line: #1b403b;
+  --control: #5f8a82;
+  --ink: #e7f3ee;
+  --muted: #afc8c2;
+  --accent: #e7a93f;
+  --accent-ink: #1a1206;
+  --accent-text: #e7a93f;
+  --accent-soft: #14322e;
+  --primary: #e7a93f;
+  --primary-ink: #1a1206;
+  --on-primary-muted: #3d2c0c;
+  --on-ink-muted: #afc8c2;
+  --ok: #6fd3c4;
+  --warn: #e4694a;
+  --warn-soft: #3a241b;
+  --lattice: #20453e;
+  --shadow-pop: 0 18px 40px -20px rgb(0 0 0 / 0.55);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
+  --color-on-primary-muted: var(--on-primary-muted);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-on-ink-muted: var(--on-ink-muted);
+
+  --font-sans: "Karla", "Mukta", "Noto Sans Bengali", "Noto Sans Tamil",
+    "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam",
+    "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya",
+    ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", "Mukta", "Noto Sans Bengali", "Noto Sans Tamil",
+    "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam",
+    "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", Georgia,
+    serif;
+  --font-deva: "Mukta", "Noto Sans Bengali", ui-sans-serif, sans-serif;
+  /* Caller-language chips and the transcript: one face per script the
+     recogniser can return, so no text disappears into tofu (D-012). */
+  --font-indic: "Karla", "Mukta", "Noto Sans Bengali", "Noto Sans Tamil",
+    "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam",
+    "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya",
+    ui-sans-serif, sans-serif;
+  /* Micro-labels only: status, latency, labels. Never body copy. */
+  --font-pixel: "Silkscreen", "Courier New", ui-monospace, monospace;
+}
+
+/* Sizes in rem follow the browser's text size setting. Nothing is below 13 px. */
+:root {
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-speech: clamp(1.375rem, 1.25rem + 0.5vw, 1.625rem);
+  --text-title: clamp(1.5rem, 1.3rem + 0.9vw, 2rem);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Every control is at least this tall. */
+  --target: 44px;
+  --focus: 3px solid var(--accent-text);
+
+  --pitch: 6px;
+  --dot: calc(var(--pitch) * 0.19);
+}
+
+/* "More contrast" in the system settings: no texture, and every edge visible. */
+@media (prefers-contrast: more) {
+  :root,
+  [data-theme] {
+    --line: var(--control);
+    --muted: var(--ink);
+    --lattice: var(--paper);
+  }
+}

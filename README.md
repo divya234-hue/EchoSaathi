@@ -52,7 +52,7 @@ EchoSaathi turns the other person's speech into large on-screen text, suggests a
 | Streaming text-to-speech | Implemented | Gnani Timbre v3.0 over server-sent events; playback starts before synthesis finishes |
 | Contextual reply suggestions | Implemented, optional | One LLM reply in the speaker's language, plus fixed "please repeat" and "a little slower" options; needs `LLM_API_KEY` |
 | Server microphone mode | Implemented | The machine running the backend listens and speaks, and the browser is the display. For operators, administrators, or a server without accounts |
-| Browser microphone mode | Implemented | The mode for ordinary users, or `?mode=talk`: an AudioWorklet captures audio in the browser and Web Audio plays the reply |
+| Browser microphone mode | Implemented | With a sound level and pause. The mode for ordinary users, or `?mode=talk`: an AudioWorklet captures audio in the browser and Web Audio plays the reply |
 | Call lifecycle | Implemented | Start, end and new-call handling, with state isolated per WebSocket connection |
 | End-of-call summary | Implemented | An instant summary taken from the transcript, optionally refined by the LLM |
 | Low-confidence handling | Implemented | Segments that look like noise trigger a "please repeat" notice instead of a guessed transcript |
@@ -62,7 +62,9 @@ EchoSaathi turns the other person's speech into large on-screen text, suggests a
 | Accounts | Implemented | Email and password, short sessions, three roles; can be turned off for personal use |
 | Conversation history | Implemented, off by default | Each user may save transcripts, summaries and phone call records; audio is never saved |
 | Dashboard | Implemented | Search saved conversations, filter them by date, read and delete them, on a phone or a computer |
-| Reconnection | Implemented | The page and the speech-to-text connection recover on their own and show their state |
+| Reconnection | Implemented | The page and the speech-to-text connection recover on their own, show their state and mark where words may be missing |
+| Reply status | Implemented | Each reply shows whether it is waiting, being spoken or failed, and can be said again |
+| Accessible interface | Implemented | Keyboard use, visible focus, high contrast and large text; not yet tested with a screen reader |
 | Monitoring | Implemented | Structured logs, health checks and Prometheus metrics |
 | Exotel phone calls | **Pilot** | Inbound calls, routed to the user who owns the number; disabled unless `EXOTEL_WS_TOKEN` is set |
 
@@ -231,9 +233,10 @@ EchoSaathi/
 ├── web/
 │   └── src/
 │       ├── Root.tsx          # Sign-in and page routing
-│       ├── App.tsx           # Conversation screen
+│       ├── App.tsx, call/    # Conversation screen and its state
 │       ├── pages/            # Sign-in, dashboard, settings
-│       ├── components/
+│       ├── components/       # Shared interface parts
+│       ├── styles/           # Design tokens and styles
 │       ├── api.ts, auth.tsx  # HTTP client and session
 │       ├── ws.ts, talk.ts    # Live connection, audio capture and playback
 │       ├── i18n/             # en, hi, bn and mr translations
@@ -441,7 +444,7 @@ bun run build
 | Suite | Result |
 |---|---|
 | Backend | 347 tests: 346 passed, 1 skipped (the live API test); 90% of statements covered, excluding manual tools |
-| Frontend | 37 tests passed |
+| Frontend | 47 tests passed |
 
 A load test with 50 simultaneous simulated calls on one development machine had no errors. It excludes real provider delays. Methods, figures and what was **not** tested, including real provider and phone calls since the latest changes, are in [docs/TESTING.md](docs/TESTING.md).
 
@@ -509,6 +512,7 @@ These items are **planned and not implemented**:
 | [WebSocket guide](docs/WEBSOCKET.md) | Connecting, reliability, limits and close codes |
 | [Security](docs/SECURITY.md) | Protections, data flows and known gaps |
 | [Deployment](docs/DEPLOYMENT.md) | Containers, settings, backups and monitoring |
+| [Frontend](docs/FRONTEND.md) | Design system, screens, accessibility results and gaps |
 | [Testing](docs/TESTING.md) | Commands, coverage and load test results |
 | [Technical audit](docs/TECHNICAL_AUDIT.md) | The state of the project before the upgrade |
 | [Implementation report](docs/IMPLEMENTATION_REPORT.md) | What changed, and what remains |

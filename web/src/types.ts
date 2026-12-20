@@ -70,10 +70,14 @@ export type ClientMsg =
   | { type: "set_phone_line"; enabled: boolean }
   | { type: "set_cloned_voice"; enabled: boolean };
 
+/** One entry of the conversation on screen. */
 export type Line = {
   id: number;
-  who: "caller" | "me";
+  /** `gap` marks where the connection was lost, so missing words are not hidden. */
+  who: "caller" | "me" | "gap";
   text: string;
   lang?: string | null;
   latency_ms?: number;
+  /** A reply's progress; none once the server reports that it was spoken. */
+  state?: "waiting" | "failed" | "unsure";
 };

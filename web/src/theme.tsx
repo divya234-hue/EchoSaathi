@@ -27,11 +27,11 @@ export const THEME_NAMES: Record<Theme, string> = {
   slate: "Slate",
 };
 
-/** The browser chrome colour, kept in step with `--paper` per theme. */
-const THEME_COLOURS: Record<Theme, string> = {
-  peacock: "#0b110a",
-  limewash: "#f1eddd",
-  slate: "#08201e",
+/** Accent, ground, panel and ink, as in `tokens.css`, for a preview of each theme. */
+export const THEME_COLOURS: Record<Theme, readonly [string, string, string, string]> = {
+  peacock: ["#c9f05c", "#0b110a", "#11190f", "#f2f5e4"],
+  limewash: ["#b7db4b", "#f1eddd", "#fbf8ec", "#17231a"],
+  slate: ["#e7a93f", "#08201e", "#0c2a27", "#e7f3ee"],
 };
 
 const KEY = "divya.theme";
@@ -58,7 +58,7 @@ function applyTheme(theme: Theme): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.theme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", THEME_COLOURS[theme]);
+  if (meta) meta.setAttribute("content", THEME_COLOURS[theme][1]);
 }
 
 /* Applied before the first render, so the mascot and the field never paint in

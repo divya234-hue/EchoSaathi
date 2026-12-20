@@ -16,6 +16,7 @@ export type Messages = {
     speaking: string;
     repeat: string;
     noMic: string;
+    connecting: string;
     reconnecting: string;
     error: string;
   };
@@ -23,7 +24,19 @@ export type Messages = {
   chips: string[];
   quickReplies: string;
   composer: { placeholder: string; send: string; aria: string };
-  call: { end: string; new: string };
+  call: {
+    end: string;
+    new: string;
+    options: string;
+    suggested: string;
+    lost: string;
+    gap: string;
+    waiting: string;
+    failed: string;
+    unsure: string;
+    again: string;
+    latest: string;
+  };
   summary: {
     eyebrow: string;
     agreed: string;
@@ -40,13 +53,12 @@ export type Messages = {
     phoneLineCaption: string;
     myVoice: string;
     myVoiceCaption: string;
-    group: string;
   };
   tour: {
     skip: string;
     next: string;
     start: string;
-    steps: { title: string; caption: string; body: string; state: MascotState }[];
+    steps: { title: string; body: string; state: MascotState }[];
   };
   header: {
     help: string;
@@ -74,9 +86,25 @@ export type Messages = {
     noDevice: string;
     failed: string;
   };
+  mic: {
+    off: string;
+    on: string;
+    paused: string;
+    replying: string;
+    pause: string;
+    resume: string;
+  };
+  nav: {
+    label: string;
+    call: string;
+    live: string;
+  };
+  actions: {
+    cancel: string;
+    skip: string;
+  };
   notices: {
     notSent: string;
-    replyFailed: string;
     replyBusy: string;
     playback: string;
     speechLost: string;
@@ -89,6 +117,8 @@ export type Messages = {
     reconnect: string;
   };
   account: {
+    reveal: string;
+    since: (date: string) => string;
     menu: string;
     signIn: string;
     register: string;
@@ -102,10 +132,11 @@ export type Messages = {
     signOut: string;
     loading: string;
     unreachable: string;
-    back: string;
   };
   /** Keyed by the server's error code; `unknown` covers the rest. */
   errors: {
+    missing_email: string;
+    missing_password: string;
     invalid_credentials: string;
     email_taken: string;
     invalid_email: string;
@@ -118,6 +149,13 @@ export type Messages = {
     unknown: string;
   };
   history: {
+    dates: string;
+    week: string;
+    month: string;
+    range: (from: number, to: number, of: number) => string;
+    emptyHint: string;
+    offHint: string;
+    start: string;
     title: string;
     conversation: string;
     saved: string;
@@ -151,6 +189,10 @@ export type Messages = {
     back: string;
   };
   settings: {
+    account: string;
+    appearance: string;
+    privacy: string;
+    sessions: string;
     title: string;
     saveHistory: string;
     saveHistoryNote: string;

@@ -1,0 +1,278 @@
+/* The frame around every screen: brand, navigation, menus and one page. */
+@layer components {
+  /* The dot screen (D-016). */
+  .lattice {
+    background-color: var(--paper);
+    background-image: radial-gradient(
+      circle,
+      var(--lattice) 0 var(--dot),
+      transparent calc(var(--dot) + 0.45px)
+    );
+    background-size: var(--pitch) var(--pitch);
+    background-position: calc(var(--pitch) / 2) calc(var(--pitch) / 2);
+  }
+
+  .shell {
+    display: grid;
+    height: 100dvh;
+    grid-template-areas: "brand tools" "page page" "nav nav";
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .shell-header {
+    display: contents;
+  }
+
+  .skip {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    z-index: 60;
+  }
+
+  .skip:not(:focus) {
+    transform: translateY(-200%);
+  }
+
+  .brand,
+  .tools {
+    display: flex;
+    min-height: 60px;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+  }
+
+  .brand {
+    grid-area: brand;
+    gap: 10px;
+    padding-left: max(var(--space-3), env(safe-area-inset-left));
+  }
+
+  .mascot-tile {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    place-items: center;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  }
+
+  .brand-name {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 3px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .wordmark {
+    font-family: var(--font-deva);
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.1;
+  }
+
+  .wordmark-latin {
+    font-family: var(--font-pixel);
+    font-size: 0.6875rem;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+
+  .tools {
+    position: relative;
+    z-index: 30;
+    grid-area: tools;
+    padding-right: max(var(--space-2), env(safe-area-inset-right));
+  }
+
+  .lang-trigger {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: var(--text-xs);
+    line-height: 1.15;
+  }
+
+  .lang-trigger .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .avatar {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    place-items: center;
+    border: 1px solid var(--control);
+    background: var(--accent-soft);
+    font-weight: 700;
+    line-height: 1;
+    color: var(--ink);
+    text-transform: uppercase;
+  }
+
+  .account-who {
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 6px;
+    padding: 8px 10px 12px;
+    font-size: var(--text-sm);
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  /* On a phone these are tabs under the page, within reach of a thumb. The
+     call has none: its bottom edge belongs to the reply box. */
+  .nav {
+    z-index: 20;
+    display: flex;
+    grid-area: nav;
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .shell[data-page="call"] .nav {
+    display: none;
+  }
+
+  .nav-link {
+    position: relative;
+    display: flex;
+    min-height: 56px;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px;
+    font-size: var(--text-sm);
+    line-height: 1.2;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .nav-link:hover {
+    color: var(--ink);
+  }
+
+  .nav-link:focus-visible {
+    outline-offset: -4px;
+  }
+
+  .nav-link[aria-current="page"] {
+    box-shadow: inset 0 3px 0 var(--accent-text);
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .nav-live {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-left: 6px;
+    background: var(--accent-text);
+  }
+
+  .page-area {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    grid-area: page;
+  }
+
+  /* A covered call keeps its size and scroll position, unseen and unreachable. */
+  .page-area > [inert] {
+    visibility: hidden;
+  }
+
+  .page {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    overflow-wrap: break-word;
+    padding: var(--space-5) var(--space-3) var(--space-6);
+    scrollbar-color: var(--control) transparent;
+  }
+
+  .page-inner {
+    width: 100%;
+    max-width: 1080px;
+    margin-inline: auto;
+  }
+
+  .page-narrow {
+    max-width: 680px;
+  }
+
+  @media (min-width: 760px) {
+    .shell {
+      grid-template-areas: "brand nav tools" "page page page";
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .shell[data-nav="false"] {
+      grid-template-areas: "brand tools" "page page";
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .brand {
+      padding-left: var(--space-5);
+    }
+
+    .tools {
+      padding-right: var(--space-4);
+    }
+
+    .nav,
+    .shell[data-page="call"] .nav {
+      display: flex;
+      justify-content: center;
+      border-top: 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .nav-link {
+      min-height: 60px;
+      flex: none;
+      flex-direction: row;
+      gap: var(--space-2);
+      padding-inline: var(--space-4);
+      font-size: var(--text-md);
+    }
+
+    .nav-link[aria-current="page"] {
+      box-shadow: inset 0 -3px 0 var(--accent-text);
+    }
+
+    .page {
+      padding: var(--space-6) var(--space-5);
+    }
+  }
+
+  /* Zoomed in, or a phone on its side: scroll the page instead of squeezing
+     the conversation between two fixed bars. */
+  @media (max-height: 460px) {
+    .shell {
+      height: auto;
+      min-height: 100dvh;
+    }
+
+    .page {
+      position: static;
+      overflow: visible;
+    }
+
+    .shell:not([data-page="call"]) .page-area > [inert] {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+  }
+}

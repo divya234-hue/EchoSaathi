@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AuthProvider } from "../auth";
@@ -56,6 +56,22 @@ function open() {
   return userEvent.setup();
 }
 
+/** What a screen reader adds after a field's name: its hint and error. */
+const describedBy = (field: HTMLElement) =>
+  (field.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(" ");
+
+const fakeEngine = () => ({
+  stop: vi.fn(),
+  setMuted: vi.fn(),
+  setPaused: vi.fn(),
+  play: vi.fn(),
+  playing: false,
+  level: 0,
+});
+
 const hello = { type: "hello", mic: true, mode: "server", voice: "default", phone_line: false };
 
 async function openCall(extra: object = {}) {
@@ -89,8 +105,36 @@ test("registration checks the form before asking the server", async () => {
   await actor.type(screen.getByLabelText(en.account.email), "asha@example.com");
   await actor.type(screen.getByLabelText(en.account.password), "short");
   await actor.click(screen.getByRole("button", { name: en.account.register }));
-  expect(screen.getByRole("alert").textContent).toBe(en.errors.short_password);
+  expect(describedBy(screen.getByLabelText(en.account.password))).toBe(en.errors.short_password);
+  expect(document.activeElement).toBe(screen.getByLabelText(en.account.password));
   expect(requests).not.toContain("POST /api/auth/register");
+
+  // An answer about one field belongs beside it; the password is not typed again.
+  routes["POST /api/auth/register"] = [409, { error: { code: "email_taken" } }];
+  await actor.type(screen.getByLabelText(en.account.password), " but longer");
+  await actor.click(screen.getByRole("button", { name: en.account.register }));
+  const email = screen.getByLabelText(en.account.email);
+  await waitFor(() => expect(describedBy(email)).toBe(en.errors.email_taken));
+  expect(email.getAttribute("aria-invalid")).toBe("true");
+  await actor.type(email, "x");
+  expect(email.getAttribute("aria-invalid")).toBeNull();
+});
+
+test("an empty sign-in form says what is missing, and the password can be shown", async () => {
+  routes["POST /api/auth/refresh"] = [401, { error: { code: "not_signed_in" } }];
+  const actor = open();
+  await actor.click(await screen.findByRole("button", { name: en.account.signIn }));
+  const email = screen.getByLabelText(en.account.email);
+  const password = screen.getByLabelText<HTMLInputElement>(en.account.password);
+  expect(describedBy(email)).toBe(en.errors.missing_email);
+  expect(describedBy(password)).toBe(en.errors.missing_password);
+  expect(document.activeElement).toBe(email);
+  expect(requests).not.toContain("POST /api/auth/login");
+  expect(document.title).toContain(en.account.signIn);
+
+  expect(password.type).toBe("password");
+  await actor.click(screen.getByRole("button", { name: en.account.reveal }));
+  expect(password.type).toBe("text");
 });
 
 test("an unreachable server offers a retry", async () => {
@@ -128,7 +172,8 @@ test("an interrupted recogniser is announced, then cleared or retried", async ()
 });
 
 test("the cloned voice is offered only when the server has one", async () => {
-  await openCall();
+  const actor = await openCall();
+  await actor.click(screen.getByRole("button", { name: en.call.options }));
   expect(screen.queryByRole("switch", { name: /voice/i })).toBeNull();
   act(() => FakeSocket.last.receive({ ...hello, cloned_voice_available: true }));
   expect(screen.getByRole("switch", { name: /voice/i })).toBeTruthy();
@@ -141,13 +186,123 @@ test("a blocked microphone is explained and can be retried", async () => {
   await actor.click(screen.getByRole("button", { name: en.talk.start }));
   expect((await screen.findByRole("alert")).textContent).toBe(en.talk.denied);
 
-  const engine = { stop: vi.fn(), setMuted: vi.fn(), play: vi.fn(), playing: false };
+  const engine = fakeEngine();
   start.mockResolvedValue(engine as unknown as Talk);
   await actor.click(screen.getByRole("button", { name: en.notices.tryAgain }));
   await waitFor(() => expect(FakeSocket.last.sent).toContainEqual({ type: "start_capture" }));
   act(() => FakeSocket.last.receive({ type: "capture", state: "error" }));
   expect(engine.stop).toHaveBeenCalled();
   expect(screen.getByRole("alert").textContent).toBe(en.talk.failed);
+});
+
+test("the microphone says what it is doing, and can be paused", async () => {
+  const engine = fakeEngine();
+  vi.spyOn(Talk, "start").mockResolvedValue(engine as unknown as Talk);
+  vi.stubGlobal("isSecureContext", true);
+  const actor = await openCall({ mode: "talk" });
+  expect(screen.getByText(en.mic.off)).toBeTruthy();
+  const button = screen.getByRole("button", { name: en.talk.start });
+  await actor.click(button);
+  await waitFor(() => expect(FakeSocket.last.sent).toContainEqual({ type: "start_capture" }));
+  act(() => FakeSocket.last.receive({ type: "capture", state: "ready" }));
+  expect(screen.getByText(en.mic.on)).toBeTruthy();
+  expect(button.textContent).toBe(en.mic.pause);
+  expect(document.activeElement).toBe(button); // one button, so focus is not lost
+
+  await actor.click(button);
+  expect(engine.setPaused).toHaveBeenLastCalledWith(true);
+  expect(screen.getByText(en.mic.paused)).toBeTruthy();
+  await actor.click(button);
+  expect(engine.setPaused).toHaveBeenLastCalledWith(false);
+
+  act(() => FakeSocket.last.receive({ type: "status", state: "speaking" }));
+  expect(screen.getByText(en.mic.replying)).toBeTruthy();
+  act(() => FakeSocket.last.receive({ type: "status", state: "listening" }));
+  expect(screen.getByText(en.mic.on)).toBeTruthy();
+});
+
+test("each reply shows whether it was spoken, and a failed one can be said again", async () => {
+  const actor = await openCall();
+  act(() => FakeSocket.last.receive({ type: "suggest", chips: ["Yes", "Later"], lang: "en-IN" }));
+  expect(screen.getByRole("heading", { name: en.call.suggested })).toBeTruthy();
+  const box = screen.getByLabelText<HTMLInputElement>(en.composer.aria);
+  await actor.type(box, "half a thou");
+  await actor.click(screen.getByRole("button", { name: "Yes" }));
+  expect(box.value).toBe("half a thou"); // a tapped reply keeps the draft
+  await actor.click(screen.getByRole("button", { name: "Later" }));
+  expect(screen.getAllByText(en.call.waiting)).toHaveLength(2);
+
+  act(() => FakeSocket.last.receive({ type: "status", state: "speaking" }));
+  expect(screen.getAllByText(en.call.waiting)).toHaveLength(1);
+  act(() => FakeSocket.last.receive({ type: "speak", text: "Yes", ttfa_ms: 1, cached: false }));
+  act(() => FakeSocket.last.receive({ type: "error", code: "tts_failed", message: "no" }));
+  expect(screen.queryByText(en.call.waiting)).toBeNull();
+  expect(screen.getAllByText(en.call.failed)).toHaveLength(1);
+  act(() => FakeSocket.last.receive({ type: "status", state: "listening" }));
+
+  await actor.click(screen.getByRole("button", { name: en.call.again }));
+  expect(FakeSocket.last.sent.at(-1)).toMatchObject({ type: "reply", text: "Later" });
+  expect(screen.queryByText(en.call.failed)).toBeNull();
+  expect(screen.getByText(en.call.waiting)).toBeTruthy();
+});
+
+test("a lost connection is announced, and leaves a mark in the conversation", async () => {
+  const actor = await openCall();
+  const transcript = { type: "transcript", text: "Come at ten", lang: "en-IN", latency_ms: 300 };
+  act(() => FakeSocket.last.receive(transcript));
+  expect(screen.getByText(`${en.history.caller} – English`)).toBeTruthy();
+  await actor.type(screen.getByLabelText(en.composer.aria), "Yes{Enter}");
+
+  act(() => FakeSocket.last.close(1006));
+  expect(screen.getByRole("alert").textContent).toBe(en.call.lost);
+  expect(screen.getByText(en.status.reconnecting)).toBeTruthy();
+  await waitFor(() => expect(FakeSocket.all).toHaveLength(2), { timeout: 3000 });
+  act(() => FakeSocket.last.open());
+  act(() => FakeSocket.last.receive(hello));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText(en.call.gap)).toBeTruthy();
+  expect(screen.getByText(en.call.unsure)).toBeTruthy(); // nobody can know
+  expect(screen.getByText("Come at ten")).toBeTruthy();
+});
+
+test("the newest words stay in view until the reader scrolls up", async () => {
+  const actor = await openCall();
+  const say = (text: string) =>
+    act(() => FakeSocket.last.receive({ type: "transcript", text, lang: "en", latency_ms: 1 }));
+  say("one");
+  const log = screen.getByRole("log");
+  Object.defineProperties(log, {
+    scrollHeight: { value: 1000, configurable: true },
+    clientHeight: { value: 200 },
+  });
+  say("two");
+  expect(log.scrollTop).toBe(1000);
+
+  log.scrollTop = 100;
+  fireEvent.scroll(log);
+  say("three");
+  expect(log.scrollTop).toBe(100);
+  await actor.click(screen.getByRole("button", { name: en.call.latest }));
+  expect(log.scrollTop).toBe(1000);
+  expect(screen.queryByRole("button", { name: en.call.latest })).toBeNull();
+});
+
+test("ending a call moves to its summary, and a new call starts clean", async () => {
+  const actor = await openCall();
+  expect(screen.queryByRole("button", { name: en.call.end })).toBeNull(); // nothing to end yet
+  act(() =>
+    FakeSocket.last.receive({ type: "transcript", text: "Hello", lang: "en", latency_ms: 1 }),
+  );
+  await actor.click(screen.getByRole("button", { name: en.call.end }));
+  expect(FakeSocket.last.sent.at(-1)).toEqual({ type: "end_call", lang: "en" });
+  expect(document.activeElement?.textContent).toBe(en.summary.endedTitle);
+  const summary = { who: "Clinic", agreed: "Ten", next: "Yes", turns: 1, duration_s: 94 };
+  act(() => FakeSocket.last.receive({ type: "summary", ...summary }));
+  expect(screen.getByRole("heading", { name: "Clinic" })).toBeTruthy();
+  expect(screen.getByText("1 min 34 sec")).toBeTruthy();
+  await actor.click(screen.getByRole("button", { name: en.call.new }));
+  expect(screen.getByRole("heading", { name: en.empty.title })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("main"));
 });
 
 test("a phone call can be answered from talk mode without this phone's microphone", async () => {
@@ -164,11 +319,56 @@ test("history opens over the call without hanging up", async () => {
   routes["GET /api/phone-calls"] = [200, { items: [], total: 0 }];
   const actor = await openCall();
   await actor.click(screen.getByRole("button", { name: /asha@example.com/ }));
+  await actor.keyboard("{Escape}");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /asha@example.com/ }));
   await actor.click(screen.getByRole("link", { name: en.history.title }));
   expect(await screen.findByText("Clinic")).toBeTruthy();
   expect(screen.getByText(en.history.off, { exact: false })).toBeTruthy();
   expect(FakeSocket.all).toHaveLength(1);
   expect(FakeSocket.last.readyState).toBe(FakeSocket.OPEN);
+  expect(document.title).toBe("Dashboard – EchoSaathi");
+  expect(document.querySelectorAll("main:not([inert])")).toHaveLength(1);
+
+  // A conversation that goes on behind the page is visible from it.
+  const call = () => screen.getByRole("link", { name: new RegExp(en.nav.call) });
+  expect(call().textContent).toBe(en.nav.call);
+  act(() =>
+    FakeSocket.last.receive({ type: "transcript", text: "Are you there?", lang: "en", latency_ms: 1 }),
+  );
+  expect(call().textContent).toContain(en.nav.live);
+  await actor.click(call());
+  await waitFor(() => expect(document.title).toContain(en.nav.call));
+  expect(screen.getByText("Are you there?")).toBeTruthy();
+});
+
+test("the tour keeps focus inside and gives it back", async () => {
+  routes["GET /api/config"] = [200, { auth_required: false, registration_open: false }];
+  const actor = open();
+  const help = await screen.findByRole("button", { name: en.header.help });
+  expect(screen.queryByRole("navigation")).toBeNull(); // no accounts, so no other pages
+  await actor.click(help);
+  expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
+  await actor.click(screen.getByRole("button", { name: en.tour.next }));
+  await actor.click(screen.getByRole("button", { name: en.tour.next }));
+  expect(screen.getByRole("heading", { name: en.tour.steps[2].title })).toBeTruthy();
+  await actor.click(screen.getByRole("button", { name: en.tour.start }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("language and theme can be changed in settings", async () => {
+  location.hash = "#/settings";
+  const actor = await openCall();
+  const choose = async (name: string) => {
+    const button = screen.getByRole("button", { name });
+    await actor.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+  };
+  await choose("Slate");
+  expect(document.documentElement.dataset.theme).toBe("slate");
+  await choose("हिंदी");
+  expect(screen.getByRole("heading", { level: 1, name: hi.settings.title })).toBeTruthy();
+  expect(document.documentElement.lang).toBe("hi");
+  await choose("English");
 });
 
 test("saving history is a setting, and signing out leaves the call", async () => {

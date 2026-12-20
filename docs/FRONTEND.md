@@ -1,0 +1,190 @@
+# Frontend: audit, plan and design system
+
+How the web app in `web/src` is built, and why. Section 1 is the audit made on
+20 December 2026 before any change, and section 2 the plan that followed. Sections
+3 to 6 describe the app as it is now.
+
+| A call on a laptop | After a lost connection |
+|---|---|
+| ![Transcript on the left, quick replies on the right](screenshots/frontend-call.png) | ![Two replies with "Say again", and a line marking the gap](screenshots/frontend-reconnected.png) |
+
+## 1. Audit
+
+**How it was done.** Every file in `web/src` was read. Every screen was opened in
+Microsoft Edge at 360, 820 and 1366 px wide, with the real server and a scripted
+call, and scanned with axe-core. Keyboard focus and contrast were checked separately,
+because a scanner cannot see most focus problems.
+
+### Functional problems
+
+| # | Finding | Where |
+|---|---|---|
+| F1 | New lines appear below the visible area and nothing scrolls to them. In a long call the user reads old words | `App.tsx` |
+| F2 | When the connection drops, a phone shows only three dots changing colour. The word is hidden below 400 px | `index.css`, `App.tsx` |
+| F3 | After a reconnection nothing marks that words may be missing | `App.tsx` |
+| F4 | A reply looks the same while waiting, after being spoken and after failing | `App.tsx` |
+| F5 | In talk mode the microphone cannot be paused, and has no visible state once it is on | `App.tsx`, `talk.ts` |
+
+### Accessibility problems (WCAG 2.2)
+
+| # | Finding | Criterion |
+|---|---|---|
+| A1 | Main buttons and reply chips show no focus ring: their cut corner is made with `clip-path`, which also cuts the ring off | 2.4.7 |
+| A2 | Borders of fields and switches measure 1.34–1.49:1 against their background; 3:1 is needed | 1.4.11 |
+| A3 | The tour says it is modal, but focus stays behind it and can leave it | 2.4.3 |
+| A4 | Connection state is shown by colour alone on small phones (F2) | 1.4.1 |
+| A5 | The transcript does not say who is speaking to a screen reader | 1.3.1 |
+| A6 | Form errors are not connected to their fields | 3.3.1 |
+| A7 | The language button's name does not contain its visible text | 2.5.3 |
+| A8 | The browser tab has the same title on every page | 2.4.2 |
+| A9 | No main landmark on the sign-in screen; call settings are outside every landmark | Best practice |
+| A10 | Labels of 8–11 px; sizes in `px` ignore the browser's text size setting | 1.4.4 (advisory) |
+| A11 | No support for Windows high contrast or "more contrast" | Advisory |
+
+### Layout and consistency
+
+| # | Finding |
+|---|---|
+| L1 | The call is a 430 px strip on every screen, so two thirds of a laptop is empty |
+| L2 | No navigation between the call, dashboard and settings, only "Back" |
+| L3 | On a phone, search and dates fill the first screen and push conversations out of view |
+| L4 | Settings sections have no headings, and "Sign out everywhere" is the brightest button on the page |
+| L5 | "End call" is the faintest control on the call screen |
+| L6 | Two of five replies are visible on a phone; the rest are cut off at the edge |
+| L7 | Deleting uses the browser's own box, which is not translated |
+
+### Duplicated or unstructured code
+
+| # | Finding |
+|---|---|
+| C1 | `LanguageMenu`, `ThemeMenu` and `AccountMenu` each contain the same 20 lines of open and close logic |
+| C2 | `App.tsx` mixes the call's state, the microphone and the layout in 617 lines |
+| C3 | Fields, errors and buttons are built by hand on every page |
+| C4 | One 1,431-line stylesheet with about 30 different font sizes |
+
+### What was already good and is kept
+
+The dot-screen identity with three themes ([D-016](DECISIONS.md)), text contrast of
+at least 7:1, large transcript text, the four languages, 44 px controls, reduced
+motion, the call staying connected while other pages are open, and the dashboard's
+handling of slow and failed requests.
+
+## 2. Plan
+
+| Phase | Work | Findings |
+|---|---|---|
+| 2 Design system | Type, space and colour tokens in `rem`; shared button, field, notice, menu, dialog and icon components; stylesheet split by purpose | A1–A3, A7, A10, A11, C1–C4 |
+| 3 Dashboard | Shared top bar with navigation and account menu, bottom tabs on a phone; compact filters with date shortcuts; loading, empty and error states | L2–L4, L7, A8 |
+| 4 Live call | Follow the latest words; connection banner and gap marker; reply status with "Say again"; microphone state, level and pause; two columns on a large screen | F1–F5, L1, L5, L6, A4, A5 |
+| 5 Sign-in | Field-level errors, show password, landmarks, two columns on a large screen | A6, A9 |
+| 6 Accessibility | Keyboard walk, high contrast, text at 200%, axe on every screen | All A |
+| 7 Quality | Tests for every behaviour above, breakpoints, all existing suites | |
+
+**Not planned, because the server does not support it:** password reset, editing the
+profile, filtering by type of call, partial transcripts, and a "writing suggestions…"
+indicator (the server does not say when it is preparing suggestions).
+
+**Identity.** The request asks for a polished, modern product look. The owner chose
+the current dot-screen identity, so it is refined, not replaced by a generic one.
+No new dependencies are needed.
+
+## 3. Design system
+
+### Styles
+
+`index.css` only imports the files in `web/src/styles/`.
+
+| File | Contents |
+|---|---|
+| `tokens.css` | Three themes, type sizes, spacing, target size, focus colour |
+| `ui.css` | Text, buttons, fields, notices, switches, menus, dialogs |
+| `layout.css` | Top bar, navigation, page frame, short screens |
+| `call.css` | Live call |
+| `pages.css` | Dashboard, settings, sign-in |
+
+Rules to keep:
+
+- Take colours from tokens. `--line` only separates surfaces; anything a person
+  operates is outlined in `--control`, which has at least 3.3:1 contrast.
+- Type sizes are in `rem`, at least 13 px by default, so they follow the browser's
+  text size. Controls are at least 44 px high.
+- **Never put `clip-path` on something that takes focus.** It cuts off the focus
+  ring. The cut corner of the main button is a background gradient instead.
+- Colour is never the only sign of a state. Add a word or an icon.
+
+A new theme is one block in `tokens.css` and one row in `theme.tsx`.
+
+### Components
+
+| Component | Use |
+|---|---|
+| `ui/Field` | Label, hint, error and "Show password", connected for screen readers |
+| `ui/Notice` | Information or a problem, with an optional action |
+| `ui/Dialog`, `ConfirmDialog` | Native `<dialog>`: focus stays inside and returns on closing |
+| `ui/Popover` | Menus: closes with Escape, a click outside or leaving it |
+| `ui/Switch`, `ui/Icon` | On/off settings; icons |
+| `TopBar`, `Page`, `Brand`, `Preferences` | App frame, page heading, language and theme |
+
+### Screens
+
+| Width | Layout |
+|---|---|
+| Below 760 px | Tabs at the bottom, except during a call, where the space is needed |
+| 760 px and wider | Navigation in the top bar |
+| 900 px and wider | Sign-in in two columns |
+| 960 px and wider | Transcript and replies side by side |
+| 460 px high or less | Compact bars, so the reply box stays reachable |
+
+## 4. The live call
+
+`call/useCall.ts` holds the state of a call. `App.tsx`, `Transcript`, `Microphone`
+and `Summary` only draw it. The call stays connected while another page is open, and
+the navigation marks it as live.
+
+| Situation | What the user sees |
+|---|---|
+| Reply sent, not yet spoken | "Waiting to be spoken" under the reply, then "Speaking" |
+| Reply refused or failed | "Not spoken" with **Say again** |
+| Connection lost | A message and "Reconnecting"; the text stays |
+| Connected again | A line in the transcript where words may be missing; unconfirmed replies say "May not have been spoken" |
+| Reading older words | The page stays there and offers **Latest words** |
+| Microphone (browser mode) | Off, starting, on with a sound level, paused, or paused while a reply is spoken; permission and device errors with an explanation |
+
+**Pause** turns off this page's audio track, so no speech is captured. The connection
+stays open and the server receives silence.
+
+## 5. Accessibility results
+
+Checked on 20 December 2026 in Microsoft Edge, against WCAG 2.2 A and AA rules and
+axe-core's best practices.
+
+| Check | Result |
+|---|---|
+| axe-core: 4 languages × 3 themes × 2 widths (320 and 1280 px) × 4 screens | 96 scans, no violations |
+| axe-core on dialogs, menus, errors, reconnection, filters and the summary | No violations |
+| 320 × 256 px (400% zoom), 740 × 360 px, 200% text | No sideways scrolling; reply box reachable |
+| Windows high contrast and "more contrast" | Controls and focus visible |
+| Focus after starting, ending and renewing a call, in dialogs, menus and paging | Moves to the right place and returns |
+| Browser console | One expected line: 401 from the first session check of a signed-out visitor |
+
+All audit findings (F1–F5, A1–A11, L1–L7, C1–C4) are addressed.
+
+**This is not a WCAG conformance claim.** Automated checks find only part of the
+problems, and no screen reader or person who depends on one has tried the app.
+
+## 6. Tests and what is missing
+
+`web/src/test/` has 47 tests: run `bun run test`. They cover sign-in errors, reply
+states, pausing, reconnection, following the transcript, the summary, navigation,
+dialogs, filters and paging. Layout, contrast and focus rings need a real browser and
+were checked with temporary scripts that are not in the repository.
+
+Still missing:
+
+- **Needs server work:** password reset and email verification, editing the profile,
+  filtering by type of call, partial transcripts, a sign that suggestions are being
+  prepared, and continuing the same server conversation after a reconnection.
+- **Not tested:** physical phones, Safari, Firefox, screen readers, and real speech or
+  phone providers.
+- **Needs review:** the new Hindi, Bengali and Marathi wording, by native speakers.
+- Most older pictures in `docs/screenshots/` show the previous interface.

@@ -487,3 +487,24 @@ The app cannot scale beyond one process without shared call state and routing.
 The server microphone needs the `operator` role. Access tokens stay in page memory
 and refresh tokens in an HttpOnly cookie, so the web app must be served from the
 same site as the API.
+
+## D-018 — Refine the dot-screen identity, do not replace it
+
+**Context.** The frontend upgrade asked for a modern product look. The
+[audit](FRONTEND.md#1-audit) found that the problems were in use, not in style: new
+words off-screen, invisible keyboard focus, unclear states, no navigation and an
+empty laptop screen.
+
+**Decision.** Keep the identity chosen in D-016 and build a small design system
+under it, with no new dependency. The call state moved out of `App.tsx` into
+`call/useCall.ts`. Menus and dialogs share one implementation each, and dialogs use
+the browser's `<dialog>`.
+
+**Why.** A component library would add weight and still need restyling for the dot
+screen and three Indic languages.
+
+**Consequence.** This changes three details of D-016. Theme colours now live in
+`web/src/styles/tokens.css`. Controls have a stronger outline than panels. The pixel
+face is used only for the wordmark's Latin line; language and delay use the text
+font, because they were too small to read. The rules to keep are in
+[FRONTEND.md](FRONTEND.md#3-design-system).

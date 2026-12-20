@@ -13,6 +13,10 @@ Two rules decide every choice below.
    The hook is burned in as text at frame 1 — LinkedIn autoplays muted — and the
    product appears at 0:05.
 
+> The interface changed on 20 December 2026. The phone-line and cloned-voice switches
+> are now under "Call options", and states are shown as text instead of pills. Check
+> the shots below against the current screen before recording.
+
 Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) (the latency budget),
 [`API-NOTES.md`](API-NOTES.md) (what the models actually do),
 [`DECISIONS.md`](DECISIONS.md) (why the build looks like this).
@@ -27,7 +31,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) (the latency budget),
 | 2 | A tap becomes speech down the line, optionally in the user's cloned voice | `Call.queue_reply` in `app/websocket/call.py` → `tts.speak(mode="cloned")` |
 | 3 | On a simulated phone line the text still lands | 3.6% WER at 10 dB SNR, `backend/harness_report.json` |
 | 4 | When the audio is unusable it asks for a repeat instead of guessing | `stt.looks_unusable` → `{"type":"retry"}` |
-| 5 | The call ends as a record, not a chat | `server.build_summary` → `SummaryCard` |
+| 5 | The call ends as a record, not a chat | `server.build_summary` → `web/src/call/Summary.tsx` |
 
 Claim 4 is the differentiator. Most transcription demos show a good sentence;
 this one shows what happens when the model is not sure, because showing a guess

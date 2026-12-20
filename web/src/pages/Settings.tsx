@@ -1,96 +1,176 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { api, type User } from "../api";
 import { useAuth } from "../auth";
-import { Sheet } from "../components/Sheet";
+import { Page } from "../components/Page";
+import { ThemeSwatch } from "../components/Preferences";
+import { Field } from "../components/ui/Field";
+import { Notice } from "../components/ui/Notice";
+import { Switch } from "../components/ui/Switch";
 import { errorText } from "../errorText";
-import { useI18n } from "../i18n";
+import { LOCALES, useI18n } from "../i18n";
+import { THEME_NAMES, THEMES, useTheme } from "../theme";
+
+type Part = "privacy" | "sessions" | "delete";
 
 export function Settings({ user }: { user: User }) {
-  const { m } = useI18n();
+  const { m, locale, formats, setLocale } = useI18n();
+  const { theme, setTheme } = useTheme();
   const { signedIn, signedOut } = useAuth();
   const [password, setPassword] = useState("");
+  const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<{ part: Part; error: unknown } | null>(null);
+  const passwordBox = useRef<HTMLInputElement>(null);
 
-  const run = async (work: () => Promise<void>) => {
+  const run = async (part: Part, work: () => Promise<void>) => {
+    if (busy) return;
     setBusy(true);
-    setError("");
+    setFailure(null);
     try {
       await work();
-    } catch (reason) {
-      setError(errorText(reason, m));
+    } catch (error) {
+      setFailure({ part, error });
     } finally {
       setBusy(false);
     }
   };
-  const leave = (work: () => Promise<void>) =>
-    run(async () => {
+  const leave = (part: Part, work: () => Promise<void>) =>
+    run(part, async () => {
       await work();
       location.hash = "#/";
       signedOut();
     });
+  /** Beside the control that failed, not at the top of a long page. */
+  const problem = (part: Part) =>
+    failure?.part === part && <Notice tone="problem">{errorText(failure.error, m)}</Notice>;
 
+  const deleteAccount = (event: FormEvent) => {
+    event.preventDefault();
+    if (!password) {
+      setMissing(true);
+      passwordBox.current?.focus();
+      return;
+    }
+    void leave("delete", () => api.deleteAccount(password));
+  };
+
+  const created = new Date(user.created_at).toLocaleDateString(formats, { dateStyle: "long" });
   return (
-    <Sheet title={m.settings.title}>
-      <p className="account-email">{user.email}</p>
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
-      <section className="summary-card form">
-        <label className="switch">
-          <span className="switch-text">{m.settings.saveHistory}</span>
-          <input
-            type="checkbox"
-            role="switch"
+    <Page title={m.settings.title} narrow>
+      <div className="stack">
+        <section className="section" aria-labelledby="set-account">
+          <h2 id="set-account" className="heading">
+            {m.settings.account}
+          </h2>
+          <div>
+            <p className="wrap-anywhere">{user.email}</p>
+            <p className="small">{m.account.since(created)}</p>
+          </div>
+        </section>
+
+        <section className="section" aria-labelledby="set-look">
+          <h2 id="set-look" className="heading">
+            {m.settings.appearance}
+          </h2>
+          <fieldset>
+            <legend className="field-label">{m.header.language}</legend>
+            <div className="choices">
+              {LOCALES.map((option) => (
+                <button
+                  key={option.code}
+                  type="button"
+                  className="btn"
+                  lang={option.code}
+                  aria-pressed={option.code === locale}
+                  onClick={() => setLocale(option.code)}
+                >
+                  {option.native}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend className="field-label">{m.header.theme}</legend>
+            <div className="choices">
+              {THEMES.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className="btn"
+                  lang="en"
+                  aria-pressed={option === theme}
+                  onClick={() => setTheme(option)}
+                >
+                  <ThemeSwatch theme={option} />
+                  {THEME_NAMES[option]}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        </section>
+
+        <section className="section" aria-labelledby="set-privacy">
+          <h2 id="set-privacy" className="heading">
+            {m.settings.privacy}
+          </h2>
+          <Switch
+            label={m.settings.saveHistory}
             checked={user.save_history}
             disabled={busy}
-            onChange={(e) => {
-              const enabled = e.target.checked;
-              void run(async () => signedIn(await api.saveHistory(enabled)));
-            }}
+            onChange={(enabled) =>
+              void run("privacy", async () => signedIn(await api.saveHistory(enabled)))
+            }
           />
-          <span className="switch-track" aria-hidden="true" />
-        </label>
-        <p className="summary-note">{m.settings.saveHistoryNote}</p>
-      </section>
+          <p className="small">{m.settings.saveHistoryNote}</p>
+          {problem("privacy")}
+        </section>
 
-      <section className="summary-card form">
-        <p className="summary-note">{m.settings.signOutAllNote}</p>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={busy}
-          onClick={() => leave(api.signOutEverywhere)}
+        <section className="section" aria-labelledby="set-sessions">
+          <h2 id="set-sessions" className="heading">
+            {m.settings.sessions}
+          </h2>
+          <p className="small">{m.settings.signOutAllNote}</p>
+          {problem("sessions")}
+          <button
+            type="button"
+            className="btn"
+            aria-disabled={busy}
+            onClick={() => void leave("sessions", api.signOutEverywhere)}
+          >
+            {m.settings.signOutAll}
+          </button>
+        </section>
+
+        <form
+          className="section section-danger"
+          aria-labelledby="set-delete"
+          onSubmit={deleteAccount}
+          noValidate
         >
-          {m.settings.signOutAll}
-        </button>
-      </section>
-
-      <form
-        className="summary-card form"
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          void leave(() => api.deleteAccount(password));
-        }}
-      >
-        <p className="summary-note">{m.settings.deleteNote}</p>
-        <label className="field">
-          {m.account.password}
-          <input
-            className="composer-input"
+          <h2 id="set-delete" className="heading">
+            {m.settings.deleteAccount}
+          </h2>
+          <p className="small">{m.settings.deleteNote}</p>
+          <Field
+            ref={passwordBox}
+            label={m.account.password}
             type="password"
             autoComplete="current-password"
             maxLength={128}
+            required
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            error={missing ? m.errors.missing_password : undefined}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              setMissing(false);
+            }}
           />
-        </label>
-        <button type="submit" className="btn-primary btn-danger" disabled={busy || !password}>
-          {m.settings.deleteAccount}
-        </button>
-      </form>
-    </Sheet>
+          {problem("delete")}
+          <button type="submit" className="btn btn-danger" aria-disabled={busy}>
+            {m.settings.deleteAccount}
+          </button>
+        </form>
+      </div>
+    </Page>
   );
 }
