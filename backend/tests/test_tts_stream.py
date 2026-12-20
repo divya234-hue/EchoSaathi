@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("GNANI_API_KEY", "test-key-not-used")
 
-import tts  # noqa: E402
+import tts
 
 PCM = b"\x01\x00" * 3000            # 6000 bytes of s16le
 

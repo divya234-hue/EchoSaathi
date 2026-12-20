@@ -8,7 +8,10 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import os
+import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -16,7 +19,11 @@ import numpy as np
 import requests
 
 import gnani
-from gnani import BASE, HDR
+from app.core.errors import ProviderError
+from app.core.resilience import backoff
+from gnani import BASE, HDR, RETRY_STATUS
+
+log = logging.getLogger("app.tts")
 
 # sounddevice initialises PortAudio the moment it is imported, and raises if the
 # machine has no audio server. Import it lazily so the server can boot headless
@@ -29,6 +36,10 @@ VOICE = "Shivani"
 MODEL = "timbre-v3.0"
 MODEL_CLONE = "vachana-vc-v1"
 RATE = 16000
+
+# Seconds to connect, and the longest silence between two pieces of a reply.
+TIMEOUT = (5, 30)
+CACHE_MAX_BYTES = 200 * 1024 * 1024     # the oldest clips go first
 
 MODE_DEFAULT = "default"
 MODE_CLONED = "cloned"
@@ -77,7 +88,7 @@ def has_clone():
 
 
 def _key(text, voice, model, rate, mode=MODE_DEFAULT, lang=DEFAULT_LANG):
-    h = hashlib.sha1(
+    h = hashlib.sha1(  # noqa: S324  (a cache key)
         f"{text}|{voice}|{model}|{rate}|{mode}|{reply_language(lang)}".encode()
     ).hexdigest()[:16]
     return os.path.join(CACHE_DIR, f"{h}.pcm")
@@ -104,12 +115,17 @@ def parse_sse_lines(lines):
             continue
         try:
             d = json.loads(body)
-        except json.JSONDecodeError:
+        except ValueError:
             continue
-        chunk = d.get("audio")
-        if chunk:
+        if not isinstance(d, dict):
+            continue
+        if chunk := d.get("audio"):
+            try:
+                pcm = base64.b64decode(chunk, validate=True)
+            except (TypeError, ValueError):
+                raise RuntimeError("TTS sent undecodable audio") from None
             audio = True
-            yield base64.b64decode(chunk)
+            yield pcm
         if d.get("is_final"):
             final = True
             break
@@ -136,10 +152,42 @@ def _sse_stream(text, voice, model, rate, lang=DEFAULT_LANG):
         },
     }
     with _SESSION.post(f"{BASE}/api/v1/tts/sse", headers=HDR, json=payload,
-                       stream=True, timeout=120) as r:
+                       stream=True, timeout=TIMEOUT) as r:
         if r.status_code != 200:
-            raise RuntimeError(f"TTS {r.status_code}: {r.text[:200]}")
+            raise ProviderError("tts", f"HTTP {r.status_code}",
+                                retryable=r.status_code in RETRY_STATUS)
         yield from parse_sse_lines(r.iter_lines())
+
+
+def _store(path, pcm):
+    """Keep a complete clip. Best effort: the reply was already heard."""
+    folder = os.path.dirname(path)
+    try:
+        os.makedirs(folder, exist_ok=True)
+        # Renamed into place, so another call never reads half a clip.
+        fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+        with os.fdopen(fd, "wb") as f:
+            f.write(pcm)
+        os.replace(tmp, path)
+        _prune(folder)
+    except OSError as exc:
+        log.warning("tts.cache_write_failed", extra={"error": type(exc).__name__})
+
+
+def _prune(folder):
+    clips = []
+    for clip in Path(folder).glob("*.pcm"):
+        try:
+            info = clip.stat()
+        except OSError:
+            continue                     # another call removed it
+        clips.append((info.st_mtime, info.st_size, clip))
+    excess = sum(size for _, size, _ in clips) - CACHE_MAX_BYTES
+    for _, size, clip in sorted(clips):
+        if excess <= 0:
+            return
+        clip.unlink(missing_ok=True)
+        excess -= size
 
 
 def _play_and_cache(text, voice, model, rate, mode=MODE_DEFAULT,
@@ -147,7 +195,6 @@ def _play_and_cache(text, voice, model, rate, mode=MODE_DEFAULT,
     """Blocking: stream to the speaker and accumulate to the cache. -> ms."""
     import sounddevice as sd
 
-    os.makedirs(CACHE_DIR, exist_ok=True)
     path = _key(text, voice, model, rate, mode, lang)
     t0 = time.time()
     first = None
@@ -161,8 +208,7 @@ def _play_and_cache(text, voice, model, rate, mode=MODE_DEFAULT,
             out.write(chunk)
         out.write(b"\x00" * 32)          # drain
 
-    with open(path, "wb") as f:
-        f.write(bytes(pcm))
+    _store(path, bytes(pcm))
     return int(first or 0), path
 
 
@@ -175,14 +221,11 @@ def _wav_pcm(path):
 
 def _clone_and_cache(text, rate=RATE, lang=DEFAULT_LANG):
     """Blocking: clone endpoint (non-streaming) -> pcm cache. -> pcm."""
-    os.makedirs(CACHE_DIR, exist_ok=True)
     path = _key(text, MODE_CLONED, MODEL_CLONE, rate, MODE_CLONED, lang)
-    tmp = f"{path}.wav"
-    gnani.tts_cloned(text, EMBEDDING, out=tmp, rate=rate)
-    pcm = _wav_pcm(tmp)
-    os.remove(tmp)
-    with open(path, "wb") as f:
-        f.write(pcm)
+    with tempfile.TemporaryDirectory() as folder:
+        pcm = _wav_pcm(gnani.tts_cloned(
+            text, EMBEDDING, out=os.path.join(folder, "clip.wav"), rate=rate))
+    _store(path, pcm)
     return pcm
 
 
@@ -301,6 +344,35 @@ async def stream_pcm(text, emit, voice=VOICE, model=MODEL, rate=RATE,
     return await _stream_sse_to(text, emit, voice, model, rate, path, lang)
 
 
+_DONE = object()
+
+
+def _produce(args, path, put, cancelled):
+    """Worker thread: hand over whole samples as they arrive, then cache them."""
+    pcm = bytearray()
+    sent = 0
+    stream = _sse_stream(*args)
+    try:
+        for chunk in stream:
+            if cancelled.is_set():
+                return
+            pcm.extend(chunk)
+            whole = len(pcm) - len(pcm) % 2      # never split a 16-bit sample
+            if whole > sent:
+                put(bytes(pcm[sent:whole]))
+                sent = whole
+        # Only a complete stream is cached: a truncated clip would replay as a
+        # half sentence and report 0 ms.
+        if sent:
+            _store(path, bytes(pcm[:sent]))
+        put(_DONE)
+    except Exception as exc:
+        put(exc)
+    finally:
+        if hasattr(stream, "close"):
+            stream.close()                       # frees the provider connection
+
+
 async def _stream_sse_to(text, emit, voice, model, rate, path,
                          lang=DEFAULT_LANG):
     """Bridge the blocking SSE loop to the event loop without buffering it all.
@@ -311,61 +383,38 @@ async def _stream_sse_to(text, emit, voice, model, rate, path,
     audio has left, a retry would repeat the sentence, so the error is raised.
     """
     loop = asyncio.get_running_loop()
-    t0 = time.time()
+    started = time.monotonic()
+    ttfa = None
 
-    for attempt in (1, 2):
+    for attempt in range(2):
         queue: asyncio.Queue = asyncio.Queue()
-        done = object()
-        first: list[int] = []
-        pcm = bytearray()
-        delivered = False
+        cancelled = threading.Event()
 
-        def worker():
-            ok = False
+        def put(item, queue=queue):
             try:
-                for chunk in _sse_stream(text, voice, model, rate, lang):
-                    if not first:
-                        first.append(int((time.time() - t0) * 1000))
-                    pcm.extend(chunk)
-                    loop.call_soon_threadsafe(queue.put_nowait, chunk)
-                ok = True
-            except Exception as exc:                 # noqa: BLE001
-                loop.call_soon_threadsafe(queue.put_nowait, exc)
-            finally:
-                # Only a complete stream is cached: a truncated clip would
-                # replay as a half sentence and report 0 ms.
-                if ok and pcm:
-                    try:
-                        os.makedirs(CACHE_DIR, exist_ok=True)
-                        with open(path, "wb") as f:
-                            f.write(bytes(pcm))
-                    except OSError:
-                        pass      # playback already happened; a miss is cheap
-                loop.call_soon_threadsafe(queue.put_nowait, done)
+                loop.call_soon_threadsafe(queue.put_nowait, item)
+            except RuntimeError:
+                pass                             # the server has shut down
 
-        task = asyncio.create_task(asyncio.to_thread(worker))
+        # Not awaited: if the listener leaves, the thread stops at its next chunk.
+        loop.run_in_executor(None, _produce, (text, voice, model, rate, lang),
+                             path, put, cancelled)
         try:
-            while True:
-                item = await queue.get()
-                if item is done:
-                    break
+            while (item := await queue.get()) is not _DONE:
                 if isinstance(item, Exception):
                     raise item
-                delivered = True
+                if ttfa is None:
+                    ttfa = int((time.monotonic() - started) * 1000)
                 await emit(item)
-        except Exception:
-            if not delivered and attempt == 1:
-                continue                    # nothing was heard: try once more
-            raise
+            return ttfa or 0, False
+        except Exception as exc:
+            if attempt or ttfa is not None or not getattr(exc, "retryable", True):
+                raise
+            log.warning("tts.retrying", extra={"error": type(exc).__name__})
         finally:
-            if not task.done():
-                # The socket went away mid-sentence. Do not hold the call open
-                # for the rest of the stream; the worker finishes on its own.
-                task.cancel()
-        return int(first[0]) if first else 0, False
-
-    raise RuntimeError("TTS produced no audio after a retry")
-
+            cancelled.set()
+        await asyncio.sleep(backoff(attempt))
+    raise AssertionError("unreachable")
 
 
 def cache_stats():

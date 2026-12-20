@@ -12,17 +12,18 @@ Exotel's Voicebot applet opens one websocket per inbound call:
 Events from Exotel: `connected`, `start`, `media`, `mark`, `dtmf`, `stop`.
 Audio both ways: base64 raw PCM, 16-bit signed little-endian, mono, 8 kHz.
 
-The call is attached to one page (`bind_page`), because this build has no
-accounts: the most recently connected page is the user whose call it is. A
-second simultaneous carrier call is refused rather than mixed into the first.
+The call is shown on one page: the newest one of the user who owns the dialled
+number (`phone_routes`), or the only user's when sign-in is off. A number nobody
+owns, or an owner without a free page, ends the call instead of guessing.
 
 What is verified: the protocol below was tested against a **real Indian trial
 call on 14 Nov** by the spike this module comes from (see EXOTEL-SPIKE.md), the
 framing/parsing is covered by tests with a simulated Exotel client, and this
 module itself ran a live call on 15 Nov: the masked caller reached the page, the
 `start` event carried a call SID, the reply was heard without gaps, and the
-hangup answered `200` with the handset dropping. What is **not** verified:
-multi-user routing, and the two WAN latency legs.
+hangup answered `200` with the handset dropping. What is **not** verified on a
+real line: multi-user routing (tested with simulated carriers only), and the two
+WAN latency legs.
 """
 from __future__ import annotations
 
@@ -30,26 +31,45 @@ import asyncio
 import base64
 import hmac
 import json
+import logging
 import os
+import re
 import time
+import uuid
+from datetime import UTC, datetime
 
+import requests
 from aiohttp import WSMsgType, web
 
 import chips
 import tts
+from app.api.security import bearer_token
+from app.context import CONTEXT, Context
+from app.core import metrics
+from app.core.config import ExotelConfig
+from app.core.logging import connection_id
+from app.core.resilience import backoff
+from app.db.models import PhoneCall
+from app.websocket.registry import LOCAL_OWNER, owner_key
 from stt import BrowserMic, FrameParser
+
+log = logging.getLogger("app.exotel")
 
 RATE = 8000                      # Exotel's sample rate for a voice call
 FRAME = 1024                     # what Prisma takes at 8 kHz: 64 ms
 OUT_CHUNK = 3200                 # 200 ms outbound, the shape the trial used
 OUT_PERIOD = OUT_CHUNK / (RATE * 2)   # 0.2 s: the play time of one chunk
 PREFILL = 6400                   # 400 ms of audio before the first frame
-MAX_BUFFERED = RATE            # 1 s of inbound audio; older chunks are dropped
-WS_TOKEN = "EXOTEL_WS_TOKEN"
+WS_TOKEN = "EXOTEL_WS_TOKEN"     # noqa: S105  (the variable, not the value)
 
-# The page this build shows the call on. One call, one page (no accounts).
-_page = None
-_live = False
+START_TIMEOUT_S = 10.0           # a socket that never starts a call
+IDLE_TIMEOUT_S = 30.0            # Exotel sends media continuously, even silence
+MAX_CALL_S = 2 * 3600.0
+MAX_MESSAGE_BYTES = 256 * 1024
+HANGUP_ATTEMPTS = 2
+
+# Identifiers are put into a URL that carries our credentials.
+_SID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 def enabled() -> bool:
@@ -60,25 +80,6 @@ def enabled() -> bool:
 def token_ok(value: str | None) -> bool:
     expected = os.environ.get(WS_TOKEN, "")
     return bool(expected) and hmac.compare_digest(value or "", expected)
-
-
-def bind_page(call) -> None:
-    global _page
-    _page = call
-
-
-def unbind_page(call) -> None:
-    global _page
-    if _page is call:
-        _page = None
-
-
-def page():
-    return _page
-
-
-def busy() -> bool:
-    return _live
 
 
 def mask_number(value: str | None) -> str:
@@ -106,19 +107,31 @@ def out_chunks(pcm: bytes, size: int = OUT_CHUNK) -> list[bytes]:
     return chunks
 
 
+def _first(*values) -> str:
+    """The first usable string; a carrier field of another type is ignored."""
+    return next((v for v in values if isinstance(v, str) and v), "")
+
+
 def start_fields(event: dict) -> dict:
-    start = event.get("start") or {}
+    start = event.get("start")
+    if not isinstance(start, dict):
+        start = {}
+
+    def sid(*values) -> str:
+        value = _first(*values)
+        return value if _SID.fullmatch(value) else ""
+
     return {
-        "sid": (event.get("stream_sid") or event.get("streamSid")
-                or start.get("stream_sid") or start.get("streamSid") or ""),
+        "sid": sid(event.get("stream_sid"), event.get("streamSid"),
+                   start.get("stream_sid"), start.get("streamSid")),
         # The REST API addresses the call by its call SID. Ending the line with
         # the stream SID is a hard 403, so the two ids are kept apart.
-        "call_sid": (start.get("call_sid") or start.get("callSid")
-                     or event.get("call_sid") or ""),
-        "account_sid": (start.get("account_sid") or start.get("accountSid")
-                        or event.get("account_sid") or ""),
-        "from": start.get("from") or "",
-        "to": start.get("to") or "",
+        "call_sid": sid(start.get("call_sid"), start.get("callSid"),
+                        event.get("call_sid")),
+        "account_sid": sid(start.get("account_sid"), start.get("accountSid"),
+                           event.get("account_sid")),
+        "from": _first(start.get("from")),
+        "to": _first(start.get("to")),
     }
 
 
@@ -141,82 +154,148 @@ def hangup_request(call_sid: str, account_sid: str = "") -> tuple[str, dict] | N
     the **call SID** from the stream's `start` event; the stream SID is a
     different id and cannot end the line.
     """
-    account = account_sid or os.environ.get("EXOTEL_ACCOUNT_SID")
-    subdomain = os.environ.get("EXOTEL_SUBDOMAIN")
-    path = os.environ.get("EXOTEL_HANGUP_PATH",
-                          "/v1/Accounts/{account}/Calls/{sid}/Hangup")
-    if not (call_sid and account and subdomain):
+    config = ExotelConfig.from_env()
+    # Our own account wins: the credentials belong to it.
+    account = config.account_sid or account_sid
+    if not (call_sid and account and config.subdomain):
         return None
-    return (f"https://{api_host(subdomain)}"
-            + path.format(account=account, sid=call_sid)), {"Status": "completed"}
+    path = config.hangup_path.format(account=account, sid=call_sid)
+    return f"https://{api_host(config.subdomain)}{path}", {"Status": "completed"}
+
+
+def _post_hangup(url: str, form: dict) -> int:
+    """Blocking. -> the HTTP status, after one retry for a transient failure."""
+    config = ExotelConfig.from_env()
+    for attempt in range(HANGUP_ATTEMPTS):
+        last = attempt == HANGUP_ATTEMPTS - 1
+        try:
+            status = requests.post(
+                url, data=form, auth=(config.api_key, config.api_token),
+                timeout=5, allow_redirects=False).status_code
+        except requests.RequestException:
+            if last:
+                raise
+        else:
+            if status < 500 or last:
+                return status
+        time.sleep(backoff(attempt))
+    raise AssertionError("unreachable")
 
 
 class CarrierCall:
     """One inbound call: carrier media -> Prisma, the page's replies -> carrier."""
 
-    def __init__(self, ws: web.WebSocketResponse):
+    def __init__(self, ws: web.WebSocketResponse, context: Context):
         self.ws = ws
+        self.context = context
+        self.page = None           # the page this call is shown on
+        self.user_id: uuid.UUID | None = None
+        self.caller = ""           # masked
         self.sid = ""              # the stream SID: what outbound media carries
         self.call_sid = ""         # the call SID: what the REST hangup needs
         self.account_sid = ""
-        self.started_at = time.monotonic()
+        self.started_at = datetime.now(UTC)
+        self.end_reason = ""
         self.mic: BrowserMic | None = None
         self.parser = FrameParser()
         self.in_bytes = 0
         self.out_bytes = 0
         self.closed = False
-        self.muted = False
         self._out: asyncio.Queue[bytes | None] = asyncio.Queue()
         self._drained = asyncio.Event()
         self._drained.set()
-        self._tasks: list[asyncio.Task] = []
+        self._tasks: set[asyncio.Task] = set()
         self._speaking = asyncio.Lock()
+
+    def _spawn(self, work) -> None:
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     # --- Exotel -> us ----------------------------------------------------
 
     async def run(self):
-        global _live
-        _live = True
-        self._tasks.append(asyncio.create_task(self._pacer()))
+        self._spawn(self._pacer())
+        reason = "server_stopped"
         try:
-            async for msg in self.ws:
-                if msg.type is not WSMsgType.TEXT:
-                    continue
-                try:
-                    event = json.loads(msg.data)
-                except json.JSONDecodeError:
-                    continue
-                kind = event.get("event")
-                if kind == "start":
-                    await self.on_start(event)
-                elif kind == "media":
-                    await self.on_media(event)
-                elif kind == "stop":
-                    break
+            async with asyncio.timeout(MAX_CALL_S):
+                reason = await self._receive()
+        except TimeoutError:
+            reason = "max_duration"
+        except ConnectionError:
+            reason = "connection_lost"
         finally:
-            await self.close()
+            if reason in ("caller_hangup", "connection_lost"):
+                await self.context.cleanup.run(self.close(reason))
+            else:
+                await self.context.cleanup.run(self._end(reason))
 
-    async def on_start(self, event: dict):
+    async def _receive(self) -> str:
+        """Handle events until the call is over. -> why it ended."""
+        start_by = time.monotonic() + START_TIMEOUT_S
+        while True:
+            wait_s = (IDLE_TIMEOUT_S if self.page is not None
+                      else start_by - time.monotonic())
+            try:
+                async with asyncio.timeout(max(0.0, wait_s)):
+                    msg = await self.ws.receive()
+            except TimeoutError:
+                return "idle_timeout" if self.page is not None else "start_timeout"
+            if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED,
+                            WSMsgType.ERROR):
+                return "connection_lost"
+            if msg.type is not WSMsgType.TEXT:
+                continue
+            try:
+                event = json.loads(msg.data)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(event, dict):
+                continue
+            kind = event.get("event")
+            if kind == "start" and self.page is None:
+                if problem := await self.on_start(event):
+                    return problem
+            elif kind == "media":
+                await self.on_media(event)
+            elif kind == "stop":
+                return "caller_hangup"
+
+    async def on_start(self, event: dict) -> str | None:
+        """Connect the call to its owner's page. -> why that is impossible."""
         fields = start_fields(event)
         self.sid = fields["sid"]
         self.call_sid = fields["call_sid"]
         self.account_sid = fields["account_sid"]
-        if self.mic is None:
-            self.mic = BrowserMic(self._on_transcript, rate=RATE,
-                                  telephony=True)
-            await self.mic.start()
-        target = page()
-        if target is not None:
-            await target.attach_carrier(self)
-            await target.send({"type": "carrier", "state": "live",
-                               "from": mask_number(fields["from"])})
+        self.caller = mask_number(fields["from"])
+        if not self.sid:
+            return "invalid_start"
+        owner = LOCAL_OWNER
+        accounts = self.context.accounts
+        if accounts is not None:
+            self.user_id = await accounts.admin.phone_owner(fields["to"])
+            if self.user_id is None:
+                return "no_route"
+            owner = owner_key(self.user_id)
+        target = self.context.pages.available_for_phone(owner)
+        if target is None:
+            return "no_page"
+        self.page = target
+        self.mic = BrowserMic(self._on_transcript, rate=RATE, telephony=True,
+                              on_state=self._on_stt_state)
+        await target.attach_carrier(self)
+        await self.mic.start()
+        await target.send({"type": "carrier", "state": "live",
+                           "from": self.caller})
         # Masked, never the number itself: this line is what says whether the
         # start event carried a caller and a call SID at all.
-        print(f"carrier call live: from={mask_number(fields['from'])} "
-              f"call_sid={'yes' if self.call_sid else 'MISSING'}")
+        log.info("carrier.live", extra={"caller": self.caller,
+                                        "has_call_sid": bool(self.call_sid)})
+        return None
 
     async def on_media(self, event: dict):
-        pcm = media_pcm((event.get("media") or {}).get("payload"))
+        media = event.get("media")
+        pcm = media_pcm(media.get("payload")) if isinstance(media, dict) else None
         if not pcm or self.mic is None:
             return
         self.in_bytes += len(pcm)
@@ -230,10 +309,13 @@ class CarrierCall:
         if lang:
             phrase = chips.ack(lang)
             if not tts.is_cached(phrase, lang):
-                asyncio.create_task(self._warm_ack(phrase, lang))
-        target = page()
-        if target is not None and not target.ended:
-            await target.on_transcript(text, lang, latency_ms, audio_ms)
+                self._spawn(self._warm_ack(phrase, lang))
+        if self.page is not None:
+            await self.page.on_transcript(text, lang, latency_ms, audio_ms)
+
+    async def _on_stt_state(self, state: str):
+        if self.page is not None:
+            await self.page.on_stt_state(state)
 
     # --- us -> Exotel ----------------------------------------------------
 
@@ -287,7 +369,7 @@ class CarrierCall:
             with open(tts.cached_path(phrase, lang), "rb") as f:
                 pcm = f.read()
         except OSError:
-            asyncio.create_task(self._warm_ack(phrase, lang))
+            self._spawn(self._warm_ack(phrase, lang))
             return 0
         queued_bytes = 0
         for piece in out_chunks(pcm, OUT_CHUNK):
@@ -298,8 +380,8 @@ class CarrierCall:
     async def _warm_ack(self, phrase: str, lang: str):
         try:
             await tts.warm(phrase, lang, rate=RATE)
-        except Exception:                 # noqa: BLE001 (an extra, never fatal)
-            pass
+        except Exception as exc:          # an extra, never fatal
+            log.warning("carrier.ack_failed", extra={"error": type(exc).__name__})
 
     async def speak(self, text: str, lang: str):
         """Speak the page's reply down the line. -> (ttfa_ms, cached).
@@ -320,6 +402,8 @@ class CarrierCall:
 
             async def emit(chunk: bytes):
                 nonlocal started, queued
+                if self.closed:
+                    raise ConnectionResetError("the phone call ended")
                 if not started:
                     started = True
                     # Mute when audio is actually queued, not before: Timbre can
@@ -353,102 +437,133 @@ class CarrierCall:
                     tail = bytes(buf) + b"\x00" * (OUT_CHUNK - len(buf))
                     self._out.put_nowait(tail)
                     queued += OUT_CHUNK
+                if self.closed:
+                    raise ConnectionResetError("the phone call ended")
                 if not self._out.empty():
                     self._drained.clear()    # a stale "drained" must not shortcut
                 # Let the pacer finish what is queued before unmuting.
                 try:
-                    await asyncio.wait_for(self._drained.wait(), timeout=30)
-                except asyncio.TimeoutError:
-                    pass
-            except Exception as exc:          # noqa: BLE001 (surfaced to caller)
-                print(f"carrier reply failed: {type(exc).__name__}: "
-                      f"{str(exc)[:120]}")
-                raise
+                    await asyncio.wait_for(self._drained.wait(),
+                                           timeout=queued / (RATE * 2) + 5)
+                except TimeoutError:
+                    log.warning("carrier.playback_late")
             finally:
                 if self.mic:
                     self.mic.muted = False
-            print(f"carrier reply: ttfa={ttfa}ms cached={cached} "
-                  f"ack={'yes' if acked else 'no'} "
-                  f"audio={queued / (RATE * 2):.1f}s")
+            log.info("carrier.reply", extra={
+                "ttfa_ms": ttfa, "cached": cached, "ack": bool(acked),
+                "audio_s": round(queued / (RATE * 2), 1)})
             return ttfa, cached
 
-    async def hangup(self) -> bool:
+    async def _end(self, reason: str) -> None:
+        await self.hangup(reason)
+
+    async def hangup(self, reason: str = "user_ended") -> bool:
         """End the call: Exotel REST hangup, then close the socket.
 
-        Returns whether the carrier acknowledged. A refusal is printed rather
+        Returns whether the carrier acknowledged. A refusal is logged rather
         than swallowed: "End call did nothing" was a silent 403 (wrong method,
         wrong id) for a whole evening, and the log is the only way to see it on
         a handset. The key never appears — only the status.
         """
+        if self.closed:
+            return False
+        self.end_reason = self.end_reason or reason
         request = hangup_request(self.call_sid, self.account_sid)
-        sent = False
-        if request is not None:
-            url, form = request
-            key = os.environ.get("EXOTEL_API_KEY", "")
-            token = os.environ.get("EXOTEL_API_TOKEN", "")
-            try:
-                import requests
-                r = await asyncio.to_thread(
-                    requests.post, url, data=form, auth=(key, token), timeout=5)
-                sent = r.status_code in (200, 201, 202, 204)
-                print(f"carrier hangup: call {self.call_sid[-4:].rjust(4, '*')} "
-                      f"-> HTTP {r.status_code}")
-            except Exception as exc:          # noqa: BLE001  (best effort)
-                print(f"carrier hangup failed: {type(exc).__name__}")
+        acknowledged = False
+        if request is None:
+            log.warning("carrier.hangup_not_configured")
         else:
-            print("carrier hangup: no call_sid or credentials")
-        await self.close()
-        return sent
+            try:
+                status = await asyncio.to_thread(_post_hangup, *request)
+                acknowledged = 200 <= status < 300
+                log.info("carrier.hangup", extra={"status": status})
+            except requests.RequestException as exc:
+                log.warning("carrier.hangup_failed",
+                            extra={"error": type(exc).__name__})
+        await self.close(reason)
+        return acknowledged
 
-    async def close(self):
-        global _live
+    async def close(self, reason: str):
         if self.closed:
             return
         self.closed = True
-        _live = False
+        self.end_reason = self.end_reason or reason
         self._drained.set()        # unblock a `speak` waiting on the pacer
-        self._out.put_nowait(None)
-        for task in self._tasks:
+        for task in list(self._tasks):
             task.cancel()
         if self.mic is not None:
             await self.mic.stop()
             self.mic = None
-        target = page()
-        if target is not None:
-            await target.detach_carrier(self)
         try:
-            await self.ws.close()
-        except ConnectionError:
+            if self.page is not None:
+                await self.page.detach_carrier(self)
+            await asyncio.wait_for(self.ws.close(), timeout=3)
+        except (ConnectionError, TimeoutError):
             pass
+        metrics.phone_calls.labels(self.end_reason).inc()
+        log.info("carrier.ended", extra={"reason": self.end_reason})
+        await self._record()
+
+    async def _record(self):
+        """Keep who, when and why for the owner. Never the caller's number."""
+        accounts = self.context.accounts
+        if accounts is None or self.user_id is None:
+            return
+        try:
+            await accounts.history.record_phone_call(PhoneCall(
+                user_id=self.user_id,
+                provider_call_id=self.call_sid,
+                caller_masked=self.caller,
+                started_at=self.started_at,
+                ended_at=datetime.now(UTC),
+                end_reason=self.end_reason,
+            ))
+        except Exception:
+            log.exception("carrier.record_failed")
 
 
 def request_token(request) -> str | None:
-    """The bridge secret, from the query string or the path.
+    """The bridge secret, from a header, the query string or the path.
 
     Exotel's Voicebot applet stores one URL and some consoles drop its query
     string when the applet is saved. The call then arrives as a bare
     `/exotel/ws` and the gate refuses it, which looks exactly like a dead
     bridge from the handset. The path form (`/exotel/ws/<token>`) survives that,
-    so both are accepted; the comparison is the same one either way.
+    so all are accepted; the comparison is the same one either way.
     """
-    return request.query.get("token") or request.match_info.get("token")
+    return (bearer_token(request) or request.query.get("token")
+            or request.match_info.get("token"))
+
+
+def _reject(status: int, reason: str, text: str) -> web.Response:
+    metrics.ws_rejected.labels(reason).inc()
+    return web.Response(status=status, text=text)
 
 
 async def ws_handler(request: web.Request):
     """`/exotel/ws` — Exotel only, and only when the token is configured."""
     if not enabled():
-        return web.Response(status=503,
-                            text="carrier bridge disabled: set EXOTEL_WS_TOKEN")
+        return _reject(503, "carrier_disabled",
+                       "carrier bridge disabled: set EXOTEL_WS_TOKEN")
     if not token_ok(request_token(request)):
-        return web.Response(status=403, text="bad carrier token")
-    target = page()
-    if busy() or target is None or target.ended:
-        # No accounts in this build: one call, on a page that is open and still
-        # in a call. "New call" is what re-arms the screen for the next one.
-        return web.Response(status=409,
-                            text="no live page for the call, or a call is live")
-    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=8 * 1024 * 1024)
-    await ws.prepare(request)
-    call = CarrierCall(ws)
-    await call.run()
-    return ws
+        return _reject(403, "carrier_token", "bad carrier token")
+    context = request.app[CONTEXT]
+    pages = context.pages
+    # Who is being called is only known from the `start` event. Without accounts
+    # there is one user, so a useless call can be refused before it is answered.
+    nobody = (pages.available_for_phone(LOCAL_OWNER) is None
+              if context.accounts is None else not pages.has_pages())
+    if nobody or not pages.reserve_phone_call():
+        return _reject(409, "carrier_busy",
+                       "no live page for the call, or a call is live")
+    metrics.ws_connections.labels("carrier").inc()
+    try:
+        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=MAX_MESSAGE_BYTES)
+        await ws.prepare(request)
+        connection_id.set(uuid.uuid4().hex[:12])
+        await CarrierCall(ws, context).run()
+        return ws
+    finally:
+        metrics.ws_connections.labels("carrier").dec()
+        pages.release_phone_call()

@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 5 * * 1" # new advisories in unchanged dependencies
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: 0.13.6
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Types
+        run: uv run mypy
+      - name: Unit and integration tests
+        run: uv run coverage run -m unittest discover -s tests -t .
+      - name: Coverage
+        run: uv run coverage report
+      - name: Integration tests on PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://postgres:test@localhost:5432/test
+        run: uv run python -m unittest discover -s tests/platform -t .
+      - name: Migrations match the models
+        env:
+          DATABASE_URL: postgresql://postgres:test@localhost:5432/test
+        run: uv run alembic check
+      - name: Known vulnerabilities
+        run: uv run pip-audit
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run test
+      - name: Types and build
+        run: bun run build
+      - name: Known vulnerabilities
+        run: bun audit
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t echosaathi .
+      - name: Nothing private inside
+        run: |
+          ! docker run --rm --entrypoint sh echosaathi -c \
+            'find /app -path "*/.venv" -prune -o \( -name ".env*" -o -name "*.pem" -o -name "*.db" -o -name "*.wav" -o -name embedding.json \) -print | grep .'
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan the whole history
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest git /repo --redact --no-banner

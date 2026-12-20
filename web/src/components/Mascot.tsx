@@ -28,6 +28,7 @@ export function Mascot({
   const canvas = useRef<HTMLCanvasElement>(null);
   const reduced = usePrefersReducedMotion();
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a theme change repaints the canvas
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;

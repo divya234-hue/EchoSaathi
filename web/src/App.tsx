@@ -1,5 +1,5 @@
-﻿/**
- * EchoSaathi â€” one screen: the caller's words, the user's replies, and Sakhi.
+/**
+ * EchoSaathi — one screen: the caller's words, the user's replies, and Sakhi.
  *
  * The call ends on an artefact, not a chat bubble: `end_call` asks the backend
  * for `summary` (#4), and the card replaces the transcript. `new_call` clears
@@ -9,6 +9,8 @@
  * rendered in the language the recogniser reported for that line.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { User } from "./api";
+import { AccountMenu } from "./components/AccountMenu";
 import { DemoToggles } from "./components/DemoToggles";
 import { LanguageMenu } from "./components/LanguageMenu";
 import { Mascot, type MascotState } from "./components/Mascot";
@@ -18,11 +20,12 @@ import { RetryNotice } from "./components/RetryNotice";
 import { SummaryCard } from "./components/SummaryCard";
 import { ThemeMenu } from "./components/ThemeMenu";
 import { useI18n } from "./i18n";
-import { Talk, TalkError } from "./talk";
-import type { CallMode, Line, ServerMsg, Summary } from "./types";
+import type { Messages } from "./i18n/types";
+import { Talk, TalkError, type TalkFailure } from "./talk";
+import type { CallMode, ClientMsg, Line, ServerMsg, Summary } from "./types";
 import { useSocket } from "./ws";
 
-/** Server state â†’ mascot face. The mascot is the state indicator, not decoration. */
+/** Server state → mascot face. The mascot is the state indicator, not decoration. */
 function face(state: string): MascotState {
   if (state.startsWith("error")) return "unsure";
   if (state === "speaking") return "speaking";
@@ -41,12 +44,28 @@ type CaptureState =
   | "idle"
   | "starting"
   | "ready"
-  | "denied"
-  | "insecure"
-  | "unsupported"
-  | "error";
+  | "error"
+  | TalkFailure;
 
-export default function App() {
+type Notice = keyof Messages["notices"];
+
+/** Server error codes that deserve their own sentence. */
+const ERROR_NOTICES: Record<string, Notice> = {
+  tts_failed: "replyFailed",
+  too_many_replies: "replyBusy",
+  no_cloned_voice: "noClone",
+};
+
+const newReplyId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+export default function App({
+  user,
+  getTicket,
+}: {
+  /** Null when the server runs without accounts. */
+  user: User | null;
+  getTicket: (() => Promise<string>) | null;
+}) {
   const { locale, m } = useI18n();
   const [lines, setLines] = useState<Line[]>([]);
   const [state, setState] = useState<string>("idle");
@@ -58,11 +77,17 @@ export default function App() {
   const [retry, setRetry] = useState(false);
   const [phoneLine, setPhoneLine] = useState(false);
   const [clonedVoice, setClonedVoice] = useState(false);
+  const [voiceAvailable, setVoiceAvailable] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [mode, setMode] = useState<CallMode>(TALK_REQUESTED ? "talk" : "server");
   const [capture, setCapture] = useState<CaptureState>("idle");
   const [carrier, setCarrier] = useState<{ from?: string } | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const talk = useRef<Talk | null>(null);
+  /** Rises whenever the microphone is released, so a slow start can notice. */
+  const captureRun = useRef(0);
+  const speaking = useRef(false);
+  const sendRef = useRef<(message: ClientMsg) => boolean>(() => false);
   const callerLang = useRef<string | null>(null);
   const [tour, setTour] = useState(
     () => new URLSearchParams(location.search).has("tour"),
@@ -79,8 +104,22 @@ export default function App() {
 
   useEffect(() => clearSummaryTimer, [clearSummaryTimer]);
 
+  const releaseMicrophone = useCallback((next: CaptureState) => {
+    captureRun.current += 1;
+    talk.current?.stop();
+    talk.current = null;
+    setCapture(next);
+  }, []);
+
   // Leaving the page must release the microphone, not just the socket.
-  useEffect(() => () => talk.current?.stop(), []);
+  useEffect(
+    () => () => {
+      captureRun.current += 1;
+      talk.current?.stop();
+      talk.current = null;
+    },
+    [],
+  );
 
   const onMsg = useCallback(
     (msg: ServerMsg) => {
@@ -91,6 +130,12 @@ export default function App() {
           if (typeof msg.phone_line === "boolean") setPhoneLine(msg.phone_line);
           if (typeof msg.cloned_voice === "boolean")
             setClonedVoice(msg.cloned_voice);
+          setVoiceAvailable(msg.cloned_voice_available ?? false);
+          setNotice(null);
+          setCarrier(null);
+          // After a reconnection the server has forgotten us: the microphone is
+          // still open here, so ask it to listen again.
+          if (talk.current) sendRef.current({ type: "start_capture" });
           break;
         case "phone_line":
           setPhoneLine(msg.enabled);
@@ -100,6 +145,7 @@ export default function App() {
           break;
         case "status":
           setState(msg.state);
+          speaking.current = msg.state === "speaking";
           // Half-duplex, page side: our own reply must not be captured. The
           // player's drain re-opens the microphone when the audio has played.
           if (msg.state === "speaking") talk.current?.setMuted(true);
@@ -107,7 +153,12 @@ export default function App() {
             talk.current?.setMuted(false);
           break;
         case "audio":
-          if (!msg.final) talk.current?.play(msg.data, msg.rate);
+          if (msg.final) break;
+          try {
+            talk.current?.play(msg.data, msg.rate);
+          } catch {
+            setNotice("playback");
+          }
           break;
         case "carrier":
           // A real inbound call is the audio source; the local mic is idle.
@@ -116,13 +167,18 @@ export default function App() {
         case "capture":
           // `stopped` is the server closing the call: release the phone's
           // microphone, not just the socket.
-          if (msg.state === "stopped") {
-            talk.current?.stop();
-            talk.current = null;
-            setCapture("idle");
-          } else {
-            setCapture(msg.state);
-          }
+          if (msg.state === "stopped") releaseMicrophone("idle");
+          else if (msg.state === "error") releaseMicrophone("error");
+          else if (talk.current) setCapture("ready");
+          break;
+        case "stt":
+          setNotice(
+            msg.state === "ready"
+              ? null
+              : msg.state === "failed"
+                ? "speechFailed"
+                : "speechLost",
+          );
           break;
         case "transcript":
           setRetry(false);
@@ -150,7 +206,7 @@ export default function App() {
           // The tap already put this line on screen (`reply` below); `speak`
           // arrives after the audio has been synthesised and played out, which
           // can be seconds. Only append when the server speaks something the
-          // page did not echo â€” a chip reply, or a stale one.
+          // page did not echo — a chip reply, or a stale one.
           const echo = pendingEcho.current;
           pendingEcho.current = null;
           setLines((prev) => {
@@ -180,25 +236,32 @@ export default function App() {
           setState("idle");
           break;
         case "error":
-          setState(`error: ${msg.message}`);
+          if (msg.code === "no_cloned_voice") setClonedVoice(false);
+          setNotice(ERROR_NOTICES[msg.code ?? ""] ?? null);
+          if (!ERROR_NOTICES[msg.code ?? ""]) setState(`error: ${msg.message}`);
           break;
       }
     },
-    [clearSummaryTimer],
+    [clearSummaryTimer, releaseMicrophone],
   );
 
-  const { connected, send, sendBytes } = useSocket(onMsg, TALK_REQUESTED ? "?mode=talk" : "");
+  const {
+    state: socket,
+    reconnect,
+    send,
+    sendBytes,
+  } = useSocket(onMsg, TALK_REQUESTED ? "?mode=talk" : "", getTicket);
+  const connected = socket === "open";
+  sendRef.current = send;
 
   const togglePhoneLine = () => {
     const enabled = !phoneLine;
-    setPhoneLine(enabled);
-    send({ type: "set_phone_line", enabled });
+    if (send({ type: "set_phone_line", enabled })) setPhoneLine(enabled);
   };
 
   const toggleVoice = () => {
     const enabled = !clonedVoice;
-    setClonedVoice(enabled);
-    send({ type: "set_cloned_voice", enabled });
+    if (send({ type: "set_cloned_voice", enabled })) setClonedVoice(enabled);
   };
 
   const startListening = async () => {
@@ -208,27 +271,39 @@ export default function App() {
       return;
     }
     setCapture("starting");
+    captureRun.current += 1;
+    const run = captureRun.current;
     try {
       const engine = await Talk.start({
         onFrame: (frame) => sendBytes(frame),
-        onPlaybackDrained: () => talk.current?.setMuted(false),
+        // A gap inside a reply also drains the player; the server says when
+        // the reply is over.
+        onPlaybackDrained: () => {
+          if (!speaking.current) talk.current?.setMuted(false);
+        },
+        onMicrophoneLost: () => releaseMicrophone("noDevice"),
       });
+      if (run !== captureRun.current) {
+        engine.stop(); // the call ended while the permission prompt was open
+        return;
+      }
       talk.current = engine;
+      // Offline, the next `hello` asks again.
       send({ type: "start_capture" });
     } catch (err) {
-      if (err instanceof TalkError) {
-        setCapture(err.kind);
-      } else {
-        setState(`error: ${err instanceof Error ? err.message : String(err)}`);
-        setCapture("idle");
-      }
+      if (run === captureRun.current) setCapture(err instanceof TalkError ? err.kind : "error");
     }
   };
 
   const reply = (text: string) => {
     const t = text.trim();
     if (!t) return;
-    send({ type: "reply", text: t });
+    if (!send({ type: "reply", text: t, id: newReplyId() })) {
+      setNotice("notSent");
+      setDraft(t);
+      return;
+    }
+    setNotice(null);
     setDraft("");
     // Show it now. `speak` comes back only after Timbre has synthesised and the
     // reply has played, so waiting for it makes the composer look like it ate
@@ -241,9 +316,8 @@ export default function App() {
     if (ended) return;
     // End it here too: the phone's microphone goes off on the tap, not after a
     // round trip. The server stops its own session on `end_call`.
-    talk.current?.stop();
-    talk.current = null;
-    setCapture("idle");
+    releaseMicrophone("idle");
+    setNotice(null);
     send({ type: "end_call", lang: locale });
     setEnded(true);
     setRetry(false);
@@ -262,7 +336,8 @@ export default function App() {
     setLines([]);
     setSuggestions([]);
     callerLang.current = null;
-    setCapture("idle");
+    releaseMicrophone("idle");
+    setNotice(null);
     setSummary(null);
     setEnded(false);
     setSummaryMissing(false);
@@ -288,13 +363,24 @@ export default function App() {
   // answers; until then (or if it fails) the static row is exactly what it was.
   const chipsToShow = suggestions.length > 0 ? suggestions : m.chips;
   const captureNote =
-    capture === "denied"
-      ? m.talk.denied
-      : capture === "insecure"
-        ? m.talk.insecure
-        : capture === "unsupported"
-          ? m.talk.unsupported
-          : "";
+    capture === "error"
+      ? m.talk.failed
+      : capture === "idle" || capture === "starting" || capture === "ready"
+        ? ""
+        : m.talk[capture];
+  const socketStopped = socket !== "open" && socket !== "connecting" ? socket : null;
+  // In talk mode a failure is explained beside the button that retries it.
+  const shownNotice = socketStopped ?? (isTalk && notice === "speechFailed" ? null : notice);
+  const noticeAction = socketStopped
+    ? { label: m.notices.reconnect, run: reconnect }
+    : notice === "speechFailed"
+      ? {
+          label: m.notices.tryAgain,
+          run: () => {
+            if (send({ type: "start_capture" })) setNotice("speechLost");
+          },
+        }
+      : null;
   const statusKey = state as "listening" | "thinking" | "speaking";
   const statusLabel = !connected
     ? m.status.reconnecting
@@ -321,7 +407,7 @@ export default function App() {
         </span>
         <div className="brand">
           <h1 className="wordmark" lang="hi">
-            à¤ªà¤¶à¥à¤¯à¤¨à¥à¤¤à¥€
+            इको साथी
           </h1>
           <p className="wordmark-latin">EchoSaathi</p>
         </div>
@@ -345,16 +431,20 @@ export default function App() {
           </span>
           <LanguageMenu />
           <ThemeMenu />
-          <button
-            type="button"
-            onClick={() => setTour(true)}
-            aria-label={m.header.help}
-            className="icon-btn"
-          >
-            <span aria-hidden="true" className="text-[17px]">
-              ?
-            </span>
-          </button>
+          {user ? (
+            <AccountMenu user={user} onHelp={() => setTour(true)} />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setTour(true)}
+              aria-label={m.header.help}
+              className="icon-btn"
+            >
+              <span aria-hidden="true" className="text-[17px]">
+                ?
+              </span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -362,6 +452,7 @@ export default function App() {
         <DemoToggles
           phoneLine={phoneLine}
           clonedVoice={clonedVoice}
+          voiceAvailable={voiceAvailable}
           onPhoneLine={togglePhoneLine}
           onVoice={toggleVoice}
         />
@@ -408,7 +499,7 @@ export default function App() {
                 </p>
                 {line.who === "caller" && line.latency_ms !== undefined && (
                   <small className="bubble-meta">
-                    {line.lang} Â· {line.latency_ms} ms
+                    {line.lang} · {line.latency_ms} ms
                   </small>
                 )}
               </li>
@@ -423,20 +514,38 @@ export default function App() {
       </main>
 
       <footer className="app-foot">
+        {shownNotice && (
+          <div className="form-error call-notice" role="alert">
+            <span>{m.notices[shownNotice]}</span>
+            {noticeAction && (
+              <button type="button" className="link" onClick={noticeAction.run}>
+                {noticeAction.label}
+              </button>
+            )}
+          </div>
+        )}
         {ended ? (
           <button type="button" className="btn-primary w-full" onClick={newCall}>
             {m.call.new}
           </button>
-        ) : isTalk && capture !== "ready" ? (
+        ) : isTalk && !isCarrier && capture !== "ready" ? (
           <div>
-            {captureNote && <p className="talk-note">{captureNote}</p>}
+            {captureNote && (
+              <p className="talk-note" role="alert">
+                {captureNote}
+              </p>
+            )}
             <button
               type="button"
               className="btn-primary w-full"
               onClick={startListening}
-              disabled={capture === "starting"}
+              disabled={capture === "starting" || !connected}
             >
-              {capture === "starting" ? m.talk.starting : m.talk.start}
+              {capture === "starting"
+                ? m.talk.starting
+                : captureNote
+                  ? m.notices.tryAgain
+                  : m.talk.start}
             </button>
           </div>
         ) : (
@@ -464,7 +573,7 @@ export default function App() {
               </div>
             )}
 
-            <div className="chips" aria-label={m.quickReplies}>
+            <div className="chips" role="group" aria-label={m.quickReplies}>
               {chipsToShow.map((chip) => (
                 <button
                   key={chip}
@@ -487,12 +596,13 @@ export default function App() {
               <input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                maxLength={500}
                 placeholder={m.composer.placeholder}
                 aria-label={m.composer.aria}
                 className="composer-input"
                 enterKeyHint="send"
               />
-              <button type="submit" className="btn-primary">
+              <button type="submit" className="btn-primary" disabled={!draft.trim()}>
                 {m.composer.send}
               </button>
             </form>

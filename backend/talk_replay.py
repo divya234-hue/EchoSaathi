@@ -4,13 +4,15 @@ Talk mode (`?mode=talk`) takes 1024-byte frames from the browser and streams the
 reply back as `audio` messages. This client speaks that same protocol, so the
 path can be checked on a machine with no browser and no phone:
 
-    cd divya/backend
+    cd backend
     uv run python server.py                      # terminal 1
     uv run python talk_replay.py smoke.wav       # terminal 2
 
 It sends the wav at real time (one 1024-byte frame every 32 ms), waits for the
 transcript, then taps a reply and reports the chunks that came back. The reply
 is cached by `tts`, so a second run reports `cached=True` and ~0 ms.
+
+When the server requires sign-in, put an access token in TALK_TOKEN.
 
 This is a manual harness, like `test_stream_file.py`: it needs a running server
 and a key, so it is not part of the unit suite.
@@ -26,6 +28,8 @@ import wave
 import aiohttp
 
 URL = os.environ.get("TALK_URL", "ws://127.0.0.1:8080/ws?mode=talk")
+TOKEN = os.environ.get("TALK_TOKEN")
+HEADERS = {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {}
 FRAME = 1024                    # Prisma's rule: 1024 bytes = 512 samples = 32 ms
 DEFAULT_REPLY = "हाँ, धन्यवाद।"
 
@@ -47,7 +51,7 @@ async def main(wav, reply):
     sent = 0
 
     async with aiohttp.ClientSession() as session:
-        async with session.ws_connect(URL) as ws:
+        async with session.ws_connect(URL, headers=HEADERS) as ws:
             hello = json.loads((await ws.receive()).data)
             print("hello:", {k: hello[k] for k in ("mode", "mic", "models")})
 

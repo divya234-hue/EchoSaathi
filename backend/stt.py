@@ -10,9 +10,12 @@ page in talk mode, where the phone is the microphone and the speaker
 """
 import asyncio
 import json
+import logging
 
 import websockets
 
+from app.core import metrics
+from app.core.resilience import backoff
 from gnani import KEY
 from harness.phone_line import PhoneLine
 
@@ -23,6 +26,15 @@ FRAME_BYTES = BLOCK * 2
 # (~2 s on the Exotel trial), so the browser queue holds a few seconds of audio.
 # It is bounded: past that, cadence matters more than a lost frame.
 BROWSER_QUEUE_FRAMES = 128
+SILENCE = b"\x00" * FRAME_BYTES
+
+CONNECT_TIMEOUT_S = 10.0
+MAX_RETRIES = 5
+STABLE_AFTER_S = 30.0        # a connection this old earns a fresh set of retries
+MIN_GAP = 0.75               # of a period: the closest two frames may be
+MAX_LATE_S = 0.5             # after a longer stall, resume instead of catching up
+
+log = logging.getLogger("app.stt")
 
 
 def headers(lang="indic-auto", rate=16000, telephony=False):
@@ -42,19 +54,29 @@ def headers(lang="indic-auto", rate=16000, telephony=False):
     }
 
 
+class SpeechUnavailable(Exception):
+    """The provider refused us for a reason that retrying cannot change."""
+
+
 async def _connect(hdr):
-    for kw in ({"additional_headers": hdr}, {"extra_headers": hdr}):
-        try:
-            return await websockets.connect(URL, **kw)
-        except TypeError:
-            continue
-    raise RuntimeError("unsupported websockets version")
+    try:
+        return await websockets.connect(URL, additional_headers=hdr, open_timeout=None,
+                                        close_timeout=3)
+    except websockets.InvalidStatus as exc:
+        status = exc.response.status_code
+        if 400 <= status < 500 and status not in (408, 429):
+            raise SpeechUnavailable(f"HTTP {status}") from None
+        raise
 
 
 async def _open_prisma(lang, rate, telephony):
     """One Prisma socket, past its `connected` frame. Shared by both mics."""
     ws = await _connect(headers(lang, rate, telephony))
-    await ws.recv()          # {"type":"connected", ...}
+    try:
+        await ws.recv()          # {"type":"connected", ...}
+    except BaseException:
+        ws.transport.abort()
+        raise
     return ws
 
 
@@ -63,8 +85,13 @@ async def _read_transcripts(ws, on_text, stop):
     async for msg in ws:
         if stop.is_set():
             break
-        d = json.loads(msg)
-        if d.get("type") == "transcript" and d.get("text"):
+        try:
+            d = json.loads(msg)
+        except ValueError:
+            continue
+        if not isinstance(d, dict):
+            continue
+        if d.get("type") == "transcript" and isinstance(d.get("text"), str) and d["text"]:
             await on_text(
                 d["text"],
                 d.get("detected_language_code"),
@@ -118,11 +145,18 @@ def looks_unusable(text: str, audio_ms: int) -> bool:
     return len(flat.split()) >= 4 and audio_ms < 400
 
 
-class MicSession:
-    """One microphone, one socket, one callback per sentence."""
+class _Session:
+    """Keeps one Prisma socket open for as long as the microphone is wanted.
 
-    def __init__(self, on_text, lang="indic-auto", rate=16000, telephony=False):
+    A dropped socket is reopened with growing, jittered delays. `on_state` hears
+    about it: "reconnecting", then "ready" or, once the attempts are used up or
+    the key is refused, "failed". After "failed" the session is finished.
+    """
+
+    def __init__(self, on_text, lang="indic-auto", rate=16000, telephony=False,
+                 on_state=None):
         self.on_text = on_text
+        self.on_state = on_state
         self.lang = lang
         self.rate = rate                  # capture rate
         self.telephony = telephony
@@ -131,11 +165,134 @@ class MicSession:
         self.send_rate = 8000 if telephony else rate
         self.phone = (PhoneLine(in_rate=rate, snr_db=10.0)
                       if telephony and rate != 8000 else None)
-        self._task = None
-        self._stop = asyncio.Event()
         # While we speak, the microphone hears our own speaker. Send silence
         # instead of audio so the app never transcribes itself.
         self.muted = False
+        self.frames_in = 0           # whole frames captured
+        self.frames_out = 0          # frames actually sent to Prisma
+        self.gaps = 0                # ticks with no frame to send
+        self._queue: asyncio.Queue[bytes] = asyncio.Queue(
+            maxsize=BROWSER_QUEUE_FRAMES)
+        self._task = None
+        self._stop = asyncio.Event()
+        self._settled = asyncio.Event()   # connected, or given up
+        self._failed = False
+
+    async def start(self):
+        self._task = asyncio.create_task(self._run())
+
+    async def stop(self):
+        self._stop.set()
+        if self._task:
+            self._task.cancel()
+            await asyncio.wait([self._task])
+
+    async def wait_ready(self, timeout: float) -> bool:
+        """True once Prisma is listening; False if it failed or took too long."""
+        try:
+            await asyncio.wait_for(self._settled.wait(), timeout)
+        except TimeoutError:
+            return False
+        return not self._failed
+
+    def _enqueue(self, frame: bytes):
+        self.frames_in += 1
+        if self._queue.full():
+            self._queue.get_nowait()          # drop the oldest, keep time
+        self._queue.put_nowait(frame)
+
+    async def _report(self, state: str):
+        if self.on_state is None:
+            return
+        try:
+            await self.on_state(state)
+        except ConnectionError:
+            pass                              # the page left; `stop` follows
+
+    async def _deliver(self, *transcript):
+        """One transcript that cannot be handled must not end the microphone."""
+        try:
+            await self.on_text(*transcript)
+        except ConnectionError:
+            pass
+        except Exception:
+            log.exception("stt.transcript_handler_failed")
+
+    async def _run(self):
+        loop = asyncio.get_running_loop()
+        attempt = 0
+        while not self._stop.is_set():
+            opened_at = None
+            try:
+                async with asyncio.timeout(CONNECT_TIMEOUT_S):
+                    ws = await _open_prisma(self.lang, self.send_rate,
+                                            self.telephony)
+                opened_at = loop.time()
+                metrics.stt_connects.labels("ok").inc()
+                self._settled.set()
+                await self._report("ready")
+                try:
+                    await self._stream(ws)
+                finally:
+                    await ws.close()
+                reason = "closed by provider"
+            except (OSError, TimeoutError, websockets.WebSocketException) as exc:
+                reason = type(exc).__name__
+            except Exception as exc:
+                # A refused key or a missing device: trying again cannot help.
+                detail = str(exc) if isinstance(exc, SpeechUnavailable) else ""
+                await self._give_up(f"{type(exc).__name__} {detail}".strip())
+                return
+            if self._stop.is_set():
+                return
+            if opened_at is None:
+                metrics.stt_connects.labels("failed").inc()
+            elif loop.time() - opened_at >= STABLE_AFTER_S:
+                attempt = 0
+            if attempt >= MAX_RETRIES:
+                await self._give_up(reason)
+                return
+            log.warning("stt.reconnecting",
+                        extra={"reason": reason, "attempt": attempt + 1})
+            await self._report("reconnecting")
+            await asyncio.sleep(backoff(attempt, base=0.5))
+            attempt += 1
+
+    async def _give_up(self, reason: str):
+        metrics.stt_connects.labels("gave_up").inc()
+        log.error("stt.failed", extra={"reason": reason})
+        self._failed = True
+        self._settled.set()
+        await self._report("failed")
+
+    async def _stream(self, ws):
+        """Send audio and read transcripts until either side ends."""
+        pump = asyncio.create_task(self._pump(ws))
+        reader = asyncio.create_task(
+            _read_transcripts(ws, self._deliver, self._stop))
+        try:
+            done, _ = await asyncio.wait(
+                (pump, reader), return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            pump.cancel()
+            reader.cancel()
+            await asyncio.gather(pump, reader, return_exceptions=True)
+
+    async def _send(self, ws, frame: bytes):
+        if self.muted:
+            frame = SILENCE
+        for out in (frame,) if self.phone is None else self.phone.process(frame):
+            await ws.send(out)
+            self.frames_out += 1
+
+    async def _pump(self, ws):
+        raise NotImplementedError
+
+
+class MicSession(_Session):
+    """This machine's microphone. The device itself keeps the cadence."""
 
     def available(self):
         """True only if PortAudio initialises *and* has an input device."""
@@ -147,54 +304,21 @@ class MicSession:
         except Exception:
             return False
 
-    async def start(self):
-        self._task = asyncio.create_task(self._run())
-
-    async def stop(self):
-        self._stop.set()
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
-
-    async def _run(self):
+    async def _pump(self, ws):
         import sounddevice as sd
 
         loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[bytes] = asyncio.Queue()
 
         def on_audio(indata, frames, time_info, status):
-            loop.call_soon_threadsafe(queue.put_nowait, bytes(indata))
-
-        ws = await _open_prisma(self.lang, self.send_rate, self.telephony)
+            loop.call_soon_threadsafe(self._enqueue, bytes(indata))
 
         with sd.RawInputStream(samplerate=self.rate, channels=1, dtype="int16",
                                blocksize=BLOCK, callback=on_audio):
-            silence = b"\x00" * FRAME_BYTES
-
-            async def pump():
-                while not self._stop.is_set():
-                    frame = await queue.get()
-                    if self.muted:
-                        frame = silence
-                    if self.phone is None:
-                        await ws.send(frame)
-                    else:
-                        for out in self.phone.process(frame):
-                            await ws.send(out)
-                    await asyncio.sleep(BLOCK / self.rate)
-
-            pump_task = asyncio.create_task(pump())
-            try:
-                await _read_transcripts(ws, self.on_text, self._stop)
-            finally:
-                pump_task.cancel()
-                await ws.close()
+            while not self._stop.is_set():
+                await self._send(ws, await self._queue.get())
 
 
-class BrowserMic:
+class BrowserMic(_Session):
     """A Prisma session fed by the page instead of a device.
 
     Talk mode (`?mode=talk`) puts the microphone on the phone: the page captures
@@ -209,85 +333,40 @@ class BrowserMic:
     capture for the same window so the phone never hears itself.
     """
 
-    def __init__(self, on_text, lang="indic-auto", rate=16000, telephony=False):
-        self.on_text = on_text
-        self.lang = lang
-        self.rate = rate
-        self.telephony = telephony
-        self.send_rate = 8000 if telephony else rate
-        self.phone = (PhoneLine(in_rate=rate, snr_db=10.0)
-                      if telephony and rate != 8000 else None)
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         self.parser = FrameParser()
-        self.muted = False
-        self.frames_in = 0           # whole frames the page delivered
-        self.frames_out = 0          # frames actually sent to Prisma
-        self.gaps = 0                # 32 ms ticks with no frame to send
-        self._queue: asyncio.Queue[bytes] = asyncio.Queue(
-            maxsize=BROWSER_QUEUE_FRAMES)
-        self._task = None
-        self._stop = asyncio.Event()
 
     def available(self):
         """The page provides the device, so there is nothing to probe here."""
         return True
 
-    async def start(self):
-        self._task = asyncio.create_task(self._run())
-
-    async def stop(self):
-        self._stop.set()
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
-
     async def feed(self, data: bytes):
         """Accept bytes from the page; only whole frames are queued."""
         for frame in self.parser.feed(data):
-            self.frames_in += 1
-            if self._queue.full():
-                try:
-                    self._queue.get_nowait()      # drop the oldest, keep time
-                except asyncio.QueueEmpty:
-                    pass
-            self._queue.put_nowait(frame)
-
-    async def _run(self):
-        ws = await _open_prisma(self.lang, self.send_rate, self.telephony)
-        pump_task = asyncio.create_task(self._pump(ws))
-        try:
-            await _read_transcripts(ws, self.on_text, self._stop)
-        finally:
-            pump_task.cancel()
-            await ws.close()
+            self._enqueue(frame)
 
     async def _pump(self, ws):
+        """One frame per period on an absolute schedule.
+
+        Sleeping a period after each send adds the timer's lateness every time,
+        which ran 15% slow on Windows and let the transcript fall steadily
+        behind the speaker. A late frame is made up by slightly shorter gaps,
+        never by a burst.
+        """
         loop = asyncio.get_running_loop()
         period = BLOCK / self.rate          # 32 ms of captured audio per frame
-        silence = b"\x00" * FRAME_BYTES
+        due = loop.time()
         while not self._stop.is_set():
             try:
                 frame = self._queue.get_nowait()
             except asyncio.QueueEmpty:
-                frame = silence
+                frame = SILENCE
                 self.gaps += 1
-            if self.muted:
-                frame = silence
-
-            if self.phone is None:
-                sent_at = loop.time()
-                await ws.send(frame)
-                self.frames_out += 1
-            else:
-                sent_at = loop.time()
-                for out in self.phone.process(frame):
-                    await ws.send(out)
-                    self.frames_out += 1
-
-            next_at = sent_at + period
-            delay = next_at - loop.time()
-            if delay > 0:
+            sent_at = loop.time()
+            await self._send(ws, frame)
+            due = max(due + period, sent_at - MAX_LATE_S)
+            wake_at = max(due, sent_at + period * MIN_GAP)
+            # Timers may fire a moment early, and the floor is the rule.
+            while (delay := wake_at - loop.time()) > 0:  # noqa: ASYNC110
                 await asyncio.sleep(delay)
-

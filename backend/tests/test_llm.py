@@ -4,21 +4,22 @@ No network: `llm._post` is patched, or `requests.post` is patched to fail. The
 point of these tests is that the call is never required — no key, a 500, a
 timeout or JSON soup all return None, and the page keeps its static chips.
 """
-import json
 import os
 import unittest
 from unittest.mock import patch
 
+import requests
+
 os.environ.setdefault("GNANI_API_KEY", "test-key-not-used")
 
-import llm  # noqa: E402
+import llm
 
 
 class AvailabilityTest(unittest.TestCase):
     def test_no_key_means_unavailable_and_no_call(self):
         with patch.dict(os.environ, {"LLM_API_KEY": ""}):
             self.assertFalse(llm.available())
-            with patch.object(llm.requests, "post") as post:
+            with patch.object(requests, "post") as post:
                 self.assertIsNone(llm.direct_reply("कल दस बजे आइए।", "hi-IN"))
             post.assert_not_called()
 
@@ -162,13 +163,13 @@ class TransportTest(unittest.TestCase):
             def json(self):
                 raise AssertionError("must not parse a 500")
 
-        with patch.object(llm.requests, "post", return_value=Response()):
+        with patch.object(requests, "post", return_value=Response()):
             self.assertIsNone(llm._post([{"role": "user", "content": "x"}]))
 
     def test_a_network_error_is_no_answer(self):
         import requests as real_requests
 
-        with patch.object(llm.requests, "post",
+        with patch.object(requests, "post",
                           side_effect=real_requests.ConnectionError("down")):
             self.assertIsNone(llm._post([{"role": "user", "content": "x"}]))
 
@@ -187,7 +188,7 @@ class TransportTest(unittest.TestCase):
             return Response()
 
         with patch.dict(os.environ, {"LLM_API_KEY": "test-not-a-real-key"}), \
-             patch.object(llm.requests, "post", fake_post):
+             patch.object(requests, "post", fake_post):
             llm._post([{"role": "user", "content": "x"}])
 
         self.assertTrue(captured["url"].endswith("/chat/completions"))

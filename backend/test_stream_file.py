@@ -75,7 +75,7 @@ async def main(path):
                 break
             else:
                 print(f"  [{elapsed:5.2f}s] {kind}")
-    except asyncio.TimeoutError:
+    except TimeoutError:
         print("  (stream idle)")
     finally:
         task.cancel()

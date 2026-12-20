@@ -1,0 +1,54 @@
+# The app with PostgreSQL. Settings and keys come from backend/.env.
+#   docker compose up --build
+# Put an HTTPS proxy in front for anything but this machine: see docs/DEPLOYMENT.md.
+name: echosaathi
+
+x-app: &app
+  build: .
+  image: echosaathi
+  env_file: backend/.env
+  environment: &environment
+    APP_ENV: production
+    HOST: 0.0.0.0
+    PORT: "8080"
+    DATABASE_URL: postgresql://echosaathi:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@database:5432/echosaathi
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  database:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: echosaathi
+      POSTGRES_DB: echosaathi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U echosaathi"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    healthcheck: { disable: true }
+    depends_on:
+      database: { condition: service_healthy }
+
+  app:
+    <<: *app
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:${APP_PORT:-8080}:8080"]
+    volumes: ["speech-cache:/app/backend/cache"]
+    stop_grace_period: 30s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  database:
+  speech-cache:

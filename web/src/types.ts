@@ -24,6 +24,8 @@ export type ServerMsg =
       phone_line: boolean;
       /** The older toggle shape (#21); mirrors `voice`. */
       cloned_voice?: boolean;
+      /** Whether this server has a cloned voice to switch to. */
+      cloned_voice_available?: boolean;
     }
   | { type: "transcript"; text: string; lang: string | null; latency_ms: number }
   | { type: "status"; state: "idle" | "listening" | "thinking" | "speaking" }
@@ -42,6 +44,8 @@ export type ServerMsg =
       final?: boolean;
     }
   | { type: "capture"; state: "ready" | "stopped" | "error" }
+  /** The speech-to-text connection dropped, came back, or gave up. */
+  | { type: "stt"; state: "reconnecting" | "ready" | "failed" }
   | {
       type: "carrier";
       /** A real inbound call is live on this page, or it has ended. */
@@ -54,10 +58,11 @@ export type ServerMsg =
   | { type: "voice"; mode: VoiceMode }
   | { type: "phone_line"; enabled: boolean }
   | { type: "cloned_voice"; enabled: boolean }
-  | { type: "error"; message: string };
+  | { type: "error"; code?: string; message: string };
 
 export type ClientMsg =
-  | { type: "reply"; text: string }
+  /** `id` lets the server ignore a reply it has already spoken. */
+  | { type: "reply"; text: string; id?: string }
   | { type: "new_call" }
   | { type: "end_call"; lang?: string }
   | { type: "start_capture" }

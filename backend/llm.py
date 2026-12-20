@@ -11,7 +11,7 @@ Verified facts (14 Nov 2026):
   API answers `400 MissingSessionID`.
 - `https://opencode.ai/zen/v1` is pay-as-you-go and answered `402` with this key;
   the `-free` model answered `429`. The Go endpoint answered `200` in ~3 s.
-- Key: `LLM_API_KEY` in `divya/backend/.env` (gitignored). It never leaves
+- Key: `LLM_API_KEY` in `backend/.env` (gitignored). It never leaves
   this process — not to the browser, not into a log line, not into a message.
 - `deepseek-v4.1-flash` is a **reasoning** model: with its default thinking on,
   a one-line answer spends 300–400 reasoning tokens and takes 4–7 s. Sending
@@ -26,20 +26,19 @@ the page shows what it showed before the feature existed.
 from __future__ import annotations
 
 import json
-import os
 import re
-import uuid
 
-import requests
+from app.core.config import LLMConfig
+from app.core.env import load_env
+from app.core.resilience import CircuitBreaker
+from app.integrations.chat import ChatClient, OpenAICompatible
 
-import gnani  # noqa: F401  (loads .env so LLM_API_KEY is visible, like gnani.py)
-
-BASE = os.environ.get("LLM_BASE_URL",
-                      "https://opencode.ai/inference/go/openai/v1")
-MODEL = os.environ.get("LLM_MODEL", "deepseek-v4.1-flash")
-TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "6"))
-# Stable for the process; one conversation per server run in this build.
-SESSION = os.environ.get("LLM_SESSION") or f"divya-{uuid.uuid4().hex[:8]}"
+load_env()
+_CONFIG = LLMConfig.from_env()
+MODEL = _CONFIG.model
+# Identifies this server process to OpenCode. It is not a user or a login.
+SESSION = _CONFIG.session
+_CLIENT = ChatClient(CircuitBreaker("llm"))
 
 # For the prompt only: the model is told the language, not a code it must guess.
 _LANGUAGES = {
@@ -58,39 +57,16 @@ _LANGUAGES = {
 
 
 def available() -> bool:
-    return bool(os.environ.get("LLM_API_KEY"))
+    return bool(LLMConfig.from_env().api_key)
 
 
 def _post(messages, max_tokens=200):
     """One chat completion, or None. Never raises, never logs the key."""
-    key = os.environ.get("LLM_API_KEY")
-    if not key:
+    config = LLMConfig.from_env()
+    if not config.api_key:
         return None
-    try:
-        r = requests.post(
-            f"{BASE}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {key}",
-                "x-opencode-session": SESSION,
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": MODEL,
-                "messages": messages,
-                "max_tokens": max_tokens,
-                "temperature": 0,
-                "thinking": {"type": "disabled"},
-            },
-            timeout=TIMEOUT,
-        )
-    except requests.RequestException:
-        return None
-    if r.status_code != 200:
-        return None
-    try:
-        return r.json()["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, ValueError):
-        return None
+    return _CLIENT.ask(OpenAICompatible(config), messages, max_tokens,
+                       config.timeout_s)
 
 
 def _unfenced(text: str) -> str:

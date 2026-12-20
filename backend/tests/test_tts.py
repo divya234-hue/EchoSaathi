@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("GNANI_API_KEY", "test-key-not-used")
 
-import tts  # noqa: E402
+import tts
 
 
 class SpeakModeTest(unittest.IsolatedAsyncioTestCase):

@@ -13,3 +13,9 @@ test_live_api.py
     Real API calls. Skipped unless RUN_LIVE=1. Never runs in CI — it costs
     credits.
 """
+
+import os
+
+# The original tests drive the single-user app; tests/platform covers accounts.
+os.environ.setdefault("GNANI_API_KEY", "test-key-not-used")
+os.environ["AUTH_REQUIRED"] = "0"

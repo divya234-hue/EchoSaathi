@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("GNANI_API_KEY", "test-key-not-used")
 
-import stt  # noqa: E402
+import stt
 
 FRAME = b"\x01\x02" * 512          # 1024 bytes, distinguishable from silence
 SILENCE = b"\x00" * 1024

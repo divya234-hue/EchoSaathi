@@ -34,5 +34,6 @@ export function PeacockField({ className = "" }: { className?: string }) {
     return () => observer.disconnect();
   }, [theme]);
 
+  // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a canvas without tabindex takes no focus
   return <canvas ref={canvas} className={className} aria-hidden="true" />;
 }

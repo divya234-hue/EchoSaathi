@@ -24,3 +24,17 @@ Thumbs.db
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# Local data: recordings, voice clone, databases, certificates
+backend/cache/
+backend/data/
+backend/embedding.json
+*.db
+*.pem
+*.key
+*.crt
+
+# Coverage reports
+.coverage
+coverage.xml
+coverage/

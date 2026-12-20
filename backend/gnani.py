@@ -9,41 +9,20 @@ import time
 
 import requests
 
+from app.core.env import load_env
+from app.core.resilience import backoff
+
 BASE = "https://api.vachana.ai"
+TIMEOUT = (5, 60)                          # seconds to connect, to wait for data
 RETRY_STATUS = {429, 500, 502, 503, 504}   # 500 is real: TTS returns it transiently
 
 
-def _load_env(path=None):
-    """Read KEY=VALUE lines from a .env next to this file (or the repo root).
+load_env()
 
-    Real env vars always win, so `set -x GNANI_API_KEY ...` still works.
-    """
-    if path is None:
-        here = os.path.dirname(os.path.abspath(__file__))
-        for candidate in (os.path.join(here, ".env"),
-                          os.path.join(os.path.dirname(here), ".env")):
-            if os.path.exists(candidate):
-                path = candidate
-                break
-    if path is None or not os.path.exists(path):
-        return
-    with open(path, encoding="utf-8-sig") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            if line.startswith("export "):
-                line = line[len("export "):]
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-
-
-_load_env()
-
-if "GNANI_API_KEY" not in os.environ:
+if not os.environ.get("GNANI_API_KEY"):
     raise SystemExit(
         "GNANI_API_KEY is not set.\n"
-        "Put it in divya/.env (or the repo root .env), one line:\n"
+        "Put it in backend/.env (or the repo root .env), one line:\n"
         "    GNANI_API_KEY=your-key-here\n"
         "Or set it for this shell:  set -x GNANI_API_KEY your-key-here   (fish)\n"
         "                           export GNANI_API_KEY=your-key-here  (bash)"
@@ -54,21 +33,24 @@ HDR = {"X-API-Key-ID": KEY}
 
 
 def _request(fn, attempts=3):
-    """Call fn() until it returns a 200, or give up on a non-retryable status.
+    """Call fn() until its answer is final, retrying transient failures.
 
     TTS intermittently answers 500 'technical difficulties' on perfectly valid
     input (seen on the first call of a session), so the app must not treat one
     500 as fatal — it would kill a demo take.
     """
-    last = None
     for attempt in range(attempts):
-        last = fn()
-        if last.status_code == 200:
-            return last
-        if last.status_code not in RETRY_STATUS:
-            break
-        time.sleep(1.5 * (attempt + 1))
-    return last
+        last = attempt == attempts - 1
+        try:
+            response = fn()
+        except (requests.ConnectionError, requests.Timeout):
+            if last:
+                raise
+        else:
+            if last or response.status_code not in RETRY_STATUS:
+                return response
+        time.sleep(backoff(attempt, base=1.5))
+    raise ValueError("attempts must be at least 1")
 
 
 def _fail(kind, r):
@@ -87,7 +69,7 @@ def stt_file(path, lang="indic-auto", fmt="transcribe", model="prisma-v3.0",
             return requests.post(
                 f"{BASE}/stt/v3", headers=HDR,
                 files={"audio_file": (os.path.basename(path), f, "audio/wav")},
-                data=data, timeout=120,
+                data=data, timeout=TIMEOUT,
             )
 
     r = _request(go)
@@ -119,7 +101,7 @@ def tts(text, voice="Shivani", lang="hi-IN", out="out.wav",
         },
     }
     r = _request(lambda: requests.post(f"{BASE}/api/v1/tts/inference",
-                                       headers=HDR, json=payload, timeout=120))
+                                       headers=HDR, json=payload, timeout=TIMEOUT))
     if r.status_code != 200:
         _fail("TTS", r)
     with open(out, "wb") as f:
@@ -136,7 +118,7 @@ def clone_embedding(path, save="embedding.json"):
             return requests.post(
                 f"{BASE}/api/v1/tts/voice-clone/embeddings", headers=HDR,
                 files={"audio_file": (os.path.basename(path), f, "audio/wav")},
-                timeout=120,
+                timeout=TIMEOUT,
             )
 
     r = _request(go)
@@ -169,7 +151,7 @@ def tts_cloned(text, embedding, out="cloned.wav", rate=16000, container="wav"):
         "speaker_embedding": embedding,
     }
     r = _request(lambda: requests.post(f"{BASE}/api/v1/tts/inference",
-                                       headers=HDR, json=payload, timeout=120))
+                                       headers=HDR, json=payload, timeout=TIMEOUT))
     if r.status_code != 200:
         _fail("VC-TTS", r)
     with open(out, "wb") as f:

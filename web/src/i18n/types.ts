@@ -71,5 +71,74 @@ export type Messages = {
     denied: string;
     insecure: string;
     unsupported: string;
+    noDevice: string;
+    failed: string;
+  };
+  notices: {
+    notSent: string;
+    replyFailed: string;
+    replyBusy: string;
+    playback: string;
+    speechLost: string;
+    speechFailed: string;
+    expired: string;
+    replaced: string;
+    refused: string;
+    noClone: string;
+    tryAgain: string;
+    reconnect: string;
+  };
+  account: {
+    menu: string;
+    signIn: string;
+    register: string;
+    email: string;
+    password: string;
+    passwordHint: string;
+    needAccount: string;
+    haveAccount: string;
+    working: string;
+    expired: string;
+    signOut: string;
+    loading: string;
+    unreachable: string;
+    back: string;
+  };
+  /** Keyed by the server's error code; `unknown` covers the rest. */
+  errors: {
+    invalid_credentials: string;
+    email_taken: string;
+    invalid_email: string;
+    short_password: string;
+    wrong_password: string;
+    registration_closed: string;
+    rate_limited: string;
+    unreachable: string;
+    unknown: string;
+  };
+  history: {
+    title: string;
+    empty: string;
+    off: string;
+    openSettings: string;
+    more: string;
+    delete: string;
+    confirmDelete: string;
+    caller: string;
+    me: string;
+    phoneCalls: string;
+    talk: string;
+    server: string;
+    phone: string;
+    back: string;
+  };
+  settings: {
+    title: string;
+    saveHistory: string;
+    saveHistoryNote: string;
+    signOutAll: string;
+    signOutAllNote: string;
+    deleteAccount: string;
+    deleteNote: string;
   };
 };

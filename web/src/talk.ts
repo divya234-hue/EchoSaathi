@@ -14,7 +14,7 @@
  */
 
 const WORKLET = `
-class divyaCapture extends AudioWorkletProcessor {
+class EchoSaathiCapture extends AudioWorkletProcessor {
   constructor() {
     super();
     this.ratio = sampleRate / 16000;
@@ -52,7 +52,7 @@ class divyaCapture extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor("divya-capture", divyaCapture);
+registerProcessor("echosaathi-capture", EchoSaathiCapture);
 `;
 
 export type TalkOptions = {
@@ -60,9 +60,11 @@ export type TalkOptions = {
   onFrame: (frame: ArrayBuffer) => void;
   /** The reply has finished playing on this device. */
   onPlaybackDrained: () => void;
+  /** The microphone was unplugged, or the system took it away. */
+  onMicrophoneLost: () => void;
 };
 
-export type TalkFailure = "denied" | "insecure" | "unsupported";
+export type TalkFailure = "denied" | "insecure" | "unsupported" | "noDevice";
 
 export class Talk {
   private readonly ctx: AudioContext;
@@ -92,10 +94,11 @@ export class Talk {
     }
 
     const ctx = new AudioContext({ latencyHint: "interactive" });
+    let stream: MediaStream | null = null;
     try {
       // The tap is the gesture iOS wants; Chrome starts suspended.
       await ctx.resume();
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -109,7 +112,7 @@ export class Talk {
       );
       try {
         await ctx.audioWorklet.addModule(url);
-        node = new AudioWorkletNode(ctx, "divya-capture", {
+        node = new AudioWorkletNode(ctx, "echosaathi-capture", {
           numberOfInputs: 1,
           numberOfOutputs: 1,
           outputChannelCount: [1],
@@ -128,15 +131,24 @@ export class Talk {
       const player = new PcmPlayer(ctx);
       const talk = new Talk(ctx, stream, node, player);
       player.onDrain = () => options.onPlaybackDrained();
+      for (const track of stream.getAudioTracks()) track.onended = options.onMicrophoneLost;
+      // Phones suspend audio for an incoming call or a locked screen.
+      ctx.onstatechange = () => {
+        if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+      };
       node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
         if (!talk.muted) options.onFrame(event.data);
       };
       return talk;
     } catch (err) {
+      for (const track of stream?.getTracks() ?? []) track.stop();
       void ctx.close();
       if (err instanceof DOMException) {
         if (err.name === "NotAllowedError" || err.name === "SecurityError") {
           throw new TalkError("denied");
+        }
+        if (err.name === "NotFoundError" || err.name === "NotReadableError") {
+          throw new TalkError("noDevice");
         }
       }
       throw err;
@@ -160,7 +172,11 @@ export class Talk {
   stop() {
     this.node.port.onmessage = null;
     this.player.stop();
-    for (const track of this.stream.getTracks()) track.stop();
+    this.ctx.onstatechange = null;
+    for (const track of this.stream.getTracks()) {
+      track.onended = null;
+      track.stop();
+    }
     void this.ctx.close();
   }
 }

@@ -10,9 +10,9 @@ import numpy as np
 
 os.environ.setdefault("GNANI_API_KEY", "test-key-not-used")
 
-import stt  # noqa: E402
-from audio import FRAME_BYTES  # noqa: E402
-from harness.phone_line import PhoneLine  # noqa: E402
+import stt
+from audio import FRAME_BYTES
+from harness.phone_line import PhoneLine
 
 
 def tone(freq=1000.0, amp=8000, samples=512, rate=16000):

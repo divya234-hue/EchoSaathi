@@ -1,0 +1,58 @@
+"""Health, metrics and the public client configuration."""
+
+import asyncio
+import hmac
+import logging
+
+from aiohttp import web
+from prometheus_client import generate_latest
+
+from app.api.security import bearer_token
+from app.context import CONTEXT
+from app.core.errors import NotFound, Unauthorized
+
+log = logging.getLogger(__name__)
+routes = web.RouteTableDef()
+
+READY_TIMEOUT_S = 3
+
+
+@routes.get("/healthz")
+async def healthz(_request: web.Request) -> web.Response:
+    """The process is running. Does not check anything that a restart cannot fix."""
+    return web.json_response({"status": "ok"})
+
+
+@routes.get("/readyz")
+async def readyz(request: web.Request) -> web.Response:
+    """The process can serve requests. Providers are excluded: probing them costs credits."""
+    accounts = request.app[CONTEXT].accounts
+    if accounts is None:
+        return web.json_response({"status": "ok", "database": "disabled"})
+    try:
+        await asyncio.wait_for(accounts.database.ping(), READY_TIMEOUT_S)
+    except Exception:
+        log.exception("readiness.database_failed")
+        return web.json_response({"status": "unavailable", "database": "failed"}, status=503)
+    return web.json_response({"status": "ok", "database": "ok"})
+
+
+@routes.get("/metrics")
+async def prometheus(request: web.Request) -> web.Response:
+    expected = request.app[CONTEXT].settings.metrics_token
+    if not expected:
+        raise NotFound("Not found.")
+    if not hmac.compare_digest((bearer_token(request) or "").encode(), expected.encode()):
+        raise Unauthorized("Invalid metrics token.")
+    return web.Response(body=generate_latest(), content_type="text/plain", charset="utf-8")
+
+
+@routes.get("/api/config")
+async def client_config(request: web.Request) -> web.Response:
+    settings = request.app[CONTEXT].settings
+    return web.json_response(
+        {
+            "auth_required": settings.auth_required,
+            "registration_open": settings.auth_required and settings.registration_open,
+        }
+    )

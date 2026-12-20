@@ -4,7 +4,7 @@ import unittest
 
 os.environ.setdefault("GNANI_API_KEY", "test-key-not-used")
 
-from stt import looks_unusable  # noqa: E402
+from stt import looks_unusable
 
 
 class LooksUnusableTest(unittest.TestCase):

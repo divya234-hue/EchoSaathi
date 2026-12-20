@@ -14,13 +14,15 @@ from unittest.mock import patch
 
 os.environ.setdefault("GNANI_API_KEY", "test-key-not-used")
 
-from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
+from aiohttp.test_utils import TestClient, TestServer
 
-import exotel  # noqa: E402
-import llm  # noqa: E402
-import server  # noqa: E402
-import tts  # noqa: E402
-from tests.test_server import FakeMic  # noqa: E402
+import exotel
+import llm
+import tts
+from app.main import make_app
+from app.websocket import call as calls
+from app.websocket import summary as cards
+from tests.test_server import FakeMic
 
 TOKEN = "test-carrier-token"
 PCM_3200 = b"\x01\x00" * 1600                    # 200 ms at 8 kHz, s16le
@@ -48,15 +50,18 @@ class FakeCarrierMic:
     async def stop(self):
         self.stopped = True
 
+    async def wait_ready(self, timeout):
+        return True
+
     async def feed(self, frame: bytes):
         self.frames_in += 1
 
 
 class MaskTest(unittest.TestCase):
     def test_only_the_last_four_digits_are_ever_returned(self):
-        masked = exotel.mask_number("+919812345678")
+        masked = exotel.mask_number("+910000005678")
         self.assertEqual(masked, "••••5678")
-        self.assertNotIn("981234", masked)
+        self.assertNotIn("000000", masked)
 
     def test_a_short_or_missing_number_does_not_leak(self):
         self.assertEqual(exotel.mask_number(""), "••••")
@@ -163,24 +168,20 @@ class HangupTest(unittest.TestCase):
 
 class BridgeHttpTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        exotel._live = False
-        exotel._page = None
         self._patches = [
-            patch.object(server, "MicSession", FakeMic),
+            patch.object(calls, "MicSession", FakeMic),
             patch.object(exotel, "BrowserMic", FakeCarrierMic),
             patch.object(llm, "available", return_value=False),
         ]
         for p in self._patches:
             p.start()
-        self.client = TestClient(TestServer(server.make_app()))
+        self.client = TestClient(TestServer(make_app()))
         await self.client.start_server()
 
     async def asyncTearDown(self):
         await self.client.close()
         for p in reversed(self._patches):
             p.stop()
-        exotel._live = False
-        exotel._page = None
 
     async def test_disabled_without_a_token(self):
         with patch.dict(os.environ, {"EXOTEL_WS_TOKEN": ""}):
@@ -214,8 +215,6 @@ class BridgeCallTest(unittest.IsolatedAsyncioTestCase):
     """One page, one simulated carrier call, end to end through the app."""
 
     async def asyncSetUp(self):
-        exotel._live = False
-        exotel._page = None
         FakeCarrierMic.instances = []
         self.streamed = []
 
@@ -225,7 +224,7 @@ class BridgeCallTest(unittest.IsolatedAsyncioTestCase):
             return 40, False
 
         self._patches = [
-            patch.object(server, "MicSession", FakeMic),
+            patch.object(calls, "MicSession", FakeMic),
             patch.object(exotel, "BrowserMic", FakeCarrierMic),
             patch.object(llm, "available", return_value=False),
             patch.object(tts, "stream_pcm", fake_stream_pcm),
@@ -237,7 +236,7 @@ class BridgeCallTest(unittest.IsolatedAsyncioTestCase):
         ]
         for p in self._patches:
             p.start()
-        self.client = TestClient(TestServer(server.make_app()))
+        self.client = TestClient(TestServer(make_app()))
         await self.client.start_server()
 
         self.page = await self.client.ws_connect("/ws")
@@ -247,16 +246,14 @@ class BridgeCallTest(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         for p in reversed(self._patches):
             p.stop()
-        exotel._live = False
-        exotel._page = None
 
     async def _carrier(self, url: str | None = None):
         ws = await self.client.ws_connect(url or f"/exotel/ws?token={TOKEN}")
         await ws.send_json({"event": "connected"})
         await ws.send_json({
             "event": "start", "stream_sid": "s1",
-            "start": {"stream_sid": "s1", "from": "+919812345678",
-                      "to": "+919513886363",
+            "start": {"stream_sid": "s1", "from": "+910000005678",
+                      "to": "+910000000002",
                       "media_format": {"encoding": "audio/x-raw",
                                        "sample_rate": 8000}}})
         return ws
@@ -299,7 +296,7 @@ class BridgeCallTest(unittest.IsolatedAsyncioTestCase):
         await self.page.receive_json()           # carrier ended
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"):
+             patch.object(cards, "CACHE", Path(tmp) / "cache"):
             await self.page.send_json({"type": "end_call"})
             await self.page.receive_json()       # summary
 
@@ -442,7 +439,7 @@ class BridgeCallTest(unittest.IsolatedAsyncioTestCase):
         ws = await self._carrier()
         await self.page.receive_json()               # carrier live
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"), \
+             patch.object(cards, "CACHE", Path(tmp) / "cache"), \
              patch.object(exotel, "hangup_request", return_value=None):
             await self.page.send_json({"type": "end_call", "lang": "hi"})
             frames = []

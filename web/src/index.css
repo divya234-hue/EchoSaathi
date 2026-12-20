@@ -1173,3 +1173,103 @@
     display: none;
   }
 }
+
+/* Account, history and settings: the same panels, stacked as a page. */
+@layer components {
+  .sheet {
+    display: flex;
+    height: 100dvh;
+    width: 100%;
+    max-width: 430px;
+    margin-inline: auto;
+    flex-direction: column;
+  }
+  .sheet-cover {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: var(--paper);
+  }
+  .sheet-top {
+    padding: 14px 14px 10px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+  }
+  .sheet-top h1:focus {
+    outline: none;
+  }
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .form + .form {
+    margin-top: 14px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .form-error {
+    border-left: 3px solid var(--warn);
+    background: var(--warn-soft);
+    padding: 10px 12px;
+    margin-block: 8px;
+    font-family: var(--font-indic);
+    color: var(--ink);
+  }
+  .link {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .btn-danger {
+    background: var(--warn-soft);
+    color: var(--ink);
+    border: 1px solid var(--warn);
+  }
+  .btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .account-email {
+    overflow-wrap: anywhere;
+    padding: 8px 10px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    padding: 12px 14px;
+    font-family: var(--font-indic);
+    font-size: 17px;
+  }
+  .row small {
+    color: var(--muted);
+  }
+  a.row:hover {
+    border-color: var(--accent);
+  }
+  .call-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+}

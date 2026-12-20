@@ -1,7 +1,7 @@
 [project]
-name = "divya-backend"
-version = "0.1.0"
-description = "EchoSaathi â€” speech relay for people who can't hear or can't speak"
+name = "echosaathi-backend"
+version = "0.2.0"
+description = "EchoSaathi: a real-time voice relay for people who cannot hear or cannot speak"
 requires-python = ">=3.12"
 dependencies = [
     "aiohttp>=3.9",
@@ -9,5 +9,69 @@ dependencies = [
     "websockets>=12",
     "sounddevice>=0.4.6",
     "numpy>=1.26",
+    "pydantic>=2.11",
+    "sqlalchemy[asyncio]>=2.0.40",
+    "alembic>=1.15",
+    "aiosqlite>=0.21",
+    "asyncpg>=0.31",
+    "argon2-cffi>=23.1",
+    "pyjwt>=2.10",
+    "prometheus-client>=0.21",
 ]
 
+[dependency-groups]
+dev = [
+    "coverage>=7.6",
+    "mypy>=1.15",
+    "pip-audit>=2.8",
+    "ruff>=0.11",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["cache", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "S"]
+# S101: asserts in tests. ASYNC109: explicit timeout parameters are intentional.
+ignore = ["ASYNC109"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B", "ASYNC", "E402", "E501"]
+"tts.py" = ["ASYNC240"]  # one stat of a local cache file
+"harness/*" = ["S", "E501"]
+"loadtest/*" = ["S", "E402", "ASYNC"]
+# Command-line tools that were written to be read top to bottom.
+"{probe,clone_voice,stream_mic,talk_replay,test_stream_file}.py" = ["S", "ASYNC", "E501"]
+
+[tool.ruff.format]
+# The original modules keep their hand-set formatting; new code is formatted.
+exclude = [
+    "audio.py", "chips.py", "clone_voice.py", "gnani.py", "llm.py", "probe.py",
+    "stream_mic.py", "stt.py", "talk_replay.py", "test_stream_file.py", "tts.py",
+    "exotel.py", "harness/*",
+    "tests/test_*.py",
+]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["app"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+warn_unused_ignores = true
+ignore_missing_imports = true
+follow_imports = "silent"
+
+[tool.coverage.run]
+source = ["."]
+branch = false
+omit = [
+    "tests/*", "migrations/*", "loadtest/*", ".venv/*",
+    # Manual tools that need a microphone or paid API calls.
+    "probe.py", "clone_voice.py", "stream_mic.py", "talk_replay.py",
+    "test_stream_file.py", "harness/cli.py",
+]
+
+[tool.coverage.report]
+fail_under = 80

@@ -1,0 +1,22 @@
+# Everything is excluded first, so a new secret or recording is never included.
+*
+!web
+!backend
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.env
+**/.env.*
+**/.*_cache
+**/.coverage
+**/*.wav
+**/*.pcm
+**/*.pem
+**/*.key
+**/*.db
+backend/cache
+backend/data
+backend/embedding.json
+backend/tests
+backend/loadtest

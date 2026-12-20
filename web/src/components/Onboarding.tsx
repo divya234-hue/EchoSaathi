@@ -65,6 +65,7 @@ export function Onboarding({
           <div className="flex items-center gap-1.5" aria-hidden="true">
             {steps.map((_, i) => (
               <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: the steps are fixed
                 key={i}
                 className={`h-1.5 rounded-full transition-all ${
                   i === step ? "w-5 bg-accent-text" : "w-1.5 bg-line"

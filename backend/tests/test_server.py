@@ -12,15 +12,18 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 os.environ.setdefault("GNANI_API_KEY", "test-key-not-used")
 
-from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
+from aiohttp.test_utils import TestClient, TestServer
 
-import llm  # noqa: E402
-import server  # noqa: E402
-import tts  # noqa: E402
+import llm
+import tts
+from app.core.config import Settings
+from app.main import make_app
+from app.websocket import call as calls
+from app.websocket import summary as cards
 
 
 class FakeMic:
@@ -44,6 +47,9 @@ class FakeMic:
 
     async def stop(self):
         self.stopped = True
+
+    async def wait_ready(self, timeout):
+        return True
 
 
 class FakeBrowserMic(FakeMic):
@@ -89,8 +95,8 @@ class SocketTestBase(unittest.IsolatedAsyncioTestCase):
             return 77, False
 
         self._patches = [
-            patch.object(server, "MicSession", FakeMic),
-            patch.object(server, "BrowserMic", FakeBrowserMic),
+            patch.object(calls, "MicSession", FakeMic),
+            patch.object(calls, "BrowserMic", FakeBrowserMic),
             patch.object(tts, "speak", fake_speak),
             patch.object(tts, "stream_pcm", fake_stream_pcm),
             # No test may reach the LLM: the real key is in .env.
@@ -99,7 +105,7 @@ class SocketTestBase(unittest.IsolatedAsyncioTestCase):
         ]
         for p in self._patches:
             p.start()
-        self.client = TestClient(TestServer(server.make_app()))
+        self.client = TestClient(TestServer(make_app()))
         await self.client.start_server()
 
     async def asyncTearDown(self):
@@ -114,7 +120,7 @@ class ServerIntegrationTest(SocketTestBase):
     async def test_index_is_served(self):
         resp = await self.client.get("/")
         self.assertEqual(resp.status, 200)
-        self.assertIn("divya", await resp.text())
+        self.assertIn("EchoSaathi", await resp.text())
 
     # --- websocket protocol ----------------------------------------------
 
@@ -308,7 +314,7 @@ class ServerIntegrationTest(SocketTestBase):
     async def test_no_llm_key_means_no_suggest_message(self):
         ws = await self._caller_line("कल दस बजे आइए।", "hi-IN")
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"):
+             patch.object(cards, "CACHE", Path(tmp) / "cache"):
             await ws.send_json({"type": "end_call"})
             frame = await ws.receive_json()
             self.assertEqual(frame["type"], "summary")
@@ -319,7 +325,7 @@ class ServerIntegrationTest(SocketTestBase):
              patch.object(llm, "direct_reply", return_value=None):
             ws = await self._caller_line("कल दस बजे आइए।", "hi-IN")
             with tempfile.TemporaryDirectory() as tmp, \
-                 patch.object(server, "CACHE", Path(tmp) / "cache"):
+                 patch.object(cards, "CACHE", Path(tmp) / "cache"):
                 await ws.send_json({"type": "end_call"})
                 frame = await ws.receive_json()
                 self.assertEqual(frame["type"], "summary")
@@ -355,7 +361,7 @@ class ServerIntegrationTest(SocketTestBase):
         mic = FakeMic.instances[-1]
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"):
+             patch.object(cards, "CACHE", Path(tmp) / "cache"):
             await mic.on_text("I need an ambulance", "hi", 40, 800)
             await ws.receive_json()                  # transcript
 
@@ -392,7 +398,7 @@ class ServerIntegrationTest(SocketTestBase):
         await ws.receive_json()                  # transcript
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"), \
+             patch.object(cards, "CACHE", Path(tmp) / "cache"), \
              patch.object(llm, "available", return_value=True), \
              patch.object(llm, "summary", return_value={
                  "who": "the ambulance service",
@@ -425,7 +431,7 @@ class ServerIntegrationTest(SocketTestBase):
         await ws.receive_json()
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"), \
+             patch.object(cards, "CACHE", Path(tmp) / "cache"), \
              patch.object(llm, "available", return_value=True), \
              patch.object(llm, "summary",
                           return_value={"who": "", "agreed": "", "next": ""}):
@@ -458,7 +464,7 @@ class ServerIntegrationTest(SocketTestBase):
         await ws.receive_json()
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"), \
+             patch.object(cards, "CACHE", Path(tmp) / "cache"), \
              patch.object(llm, "available", return_value=True), \
              patch.object(llm, "summary", fake_summary):
             await ws.send_json({"type": "end_call", "lang": "hi"})
@@ -483,7 +489,7 @@ class ServerIntegrationTest(SocketTestBase):
         await ws.receive_json()
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"), \
+             patch.object(cards, "CACHE", Path(tmp) / "cache"), \
              patch.object(llm, "available", return_value=True), \
              patch.object(llm, "summary", timeout):
             await ws.send_json({"type": "end_call"})
@@ -505,7 +511,7 @@ class ServerIntegrationTest(SocketTestBase):
         mic = FakeMic.instances[-1]
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"):
+             patch.object(cards, "CACHE", Path(tmp) / "cache"):
             await ws.send_json({"type": "end_call"})
             summary = await ws.receive_json()
 
@@ -525,7 +531,7 @@ class ServerIntegrationTest(SocketTestBase):
         await ws.receive_json()                      # transcript
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"):
+             patch.object(cards, "CACHE", Path(tmp) / "cache"):
             await ws.send_json({"type": "end_call"})
             await ws.receive_json()                  # summary (extractive)
             await ws.send_json({"type": "new_call"})
@@ -561,7 +567,7 @@ class ServerIntegrationTest(SocketTestBase):
         mic = FakeMic.instances[-1]
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"):
+             patch.object(cards, "CACHE", Path(tmp) / "cache"):
             # Four words out of 200 ms of noise: Prisma guessed, so ask again.
             await mic.on_text("Sir, क्या जमा करें?", "hi", 30, 200)
             self.assertEqual(await ws.receive_json(), {"type": "retry"})
@@ -679,7 +685,7 @@ class TalkModeTest(SocketTestBase):
         ws, _ = await self._talk()
         mic = await self._ready(ws)
         await ws.send_json({"type": "reply", "text": "ठीक है।"})
-        for _ in range(5):                       # speaking, 2 audio, final, speak… 
+        for _ in range(5):                       # speaking, 2 audio, final, speak…
             if (await ws.receive_json()).get("type") == "speak":
                 break
         self.assertEqual(self.muted_during_stream, [True])
@@ -690,7 +696,7 @@ class TalkModeTest(SocketTestBase):
         ws, _ = await self._talk()
         mic = await self._ready(ws)
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"):
+             patch.object(cards, "CACHE", Path(tmp) / "cache"):
             await ws.send_json({"type": "end_call"})
             # The page is told first, so it can release the microphone...
             self.assertEqual(await ws.receive_json(),
@@ -705,7 +711,7 @@ class TalkModeTest(SocketTestBase):
         ws, _ = await self._talk()
         mic = await self._ready(ws)
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"):
+             patch.object(cards, "CACHE", Path(tmp) / "cache"):
             await ws.send_json({"type": "end_call"})
             await ws.receive_json()                  # capture stopped
             await ws.receive_json()                  # summary
@@ -721,7 +727,7 @@ class TalkModeTest(SocketTestBase):
         ws, _ = await self._talk()
         await self._ready(ws)
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(server, "CACHE", Path(tmp) / "cache"):
+             patch.object(cards, "CACHE", Path(tmp) / "cache"):
             await ws.send_json({"type": "end_call"})
             await ws.receive_json()                  # capture stopped
             await ws.receive_json()                  # summary
@@ -743,9 +749,9 @@ class MissingMicTest(unittest.IsolatedAsyncioTestCase):
     """With no audio device the app must still boot and say so."""
 
     async def test_hello_reports_no_mic(self):
-        with patch.object(server, "MicSession", FakeMic), \
+        with patch.object(calls, "MicSession", FakeMic), \
              patch.object(FakeMic, "available", return_value=False):
-            client = TestClient(TestServer(server.make_app()))
+            client = TestClient(TestServer(make_app()))
             await client.start_server()
             try:
                 ws = await client.ws_connect("/ws")
@@ -760,27 +766,27 @@ class SummaryLlmFlagTest(unittest.TestCase):
     """SUMMARY_LLM=0 is the demo's escape hatch: one card, no model."""
 
     def test_on_by_default(self):
-        self.assertTrue(server._summary_llm_enabled({}))
+        self.assertTrue(Settings.from_env({"AUTH_REQUIRED": "0", **{}}).summary_llm)
 
     def test_zero_turns_it_off(self):
-        self.assertFalse(server._summary_llm_enabled({"SUMMARY_LLM": "0"}))
+        self.assertFalse(Settings.from_env({"AUTH_REQUIRED": "0", **{"SUMMARY_LLM": "0"}}).summary_llm)
 
     def test_one_keeps_it_on(self):
-        self.assertTrue(server._summary_llm_enabled({"SUMMARY_LLM": "1"}))
+        self.assertTrue(Settings.from_env({"AUTH_REQUIRED": "0", **{"SUMMARY_LLM": "1"}}).summary_llm)
 
 
 class PhoneLineFlagTest(unittest.TestCase):
     """--phone-line / PHONE_LINE=1 is the only way the mode turns on."""
 
     def test_flag_comes_from_the_command_line(self):
-        self.assertTrue(server._phone_line_enabled(["--phone-line"], {}))
+        self.assertTrue(Settings.from_env({"AUTH_REQUIRED": "0", **{}}, ["--phone-line"]).phone_line)
 
     def test_flag_comes_from_the_environment(self):
-        self.assertTrue(server._phone_line_enabled([], {"PHONE_LINE": "1"}))
+        self.assertTrue(Settings.from_env({"AUTH_REQUIRED": "0", **{"PHONE_LINE": "1"}}, []).phone_line)
 
     def test_clean_is_the_default(self):
-        self.assertFalse(server._phone_line_enabled([], {}))
-        self.assertFalse(server._phone_line_enabled([], {"PHONE_LINE": "0"}))
+        self.assertFalse(Settings.from_env({"AUTH_REQUIRED": "0", **{}}, []).phone_line)
+        self.assertFalse(Settings.from_env({"AUTH_REQUIRED": "0", **{"PHONE_LINE": "0"}}, []).phone_line)
 
 
 if __name__ == "__main__":

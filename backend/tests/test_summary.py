@@ -8,7 +8,7 @@ from copy import deepcopy
 
 os.environ.setdefault("GNANI_API_KEY", "test-key-not-used")
 
-from server import build_summary, merge_summary  # noqa: E402
+from app.websocket.summary import build_summary, merge_summary
 
 
 def caller(text):
