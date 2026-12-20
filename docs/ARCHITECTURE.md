@@ -234,6 +234,13 @@ erDiagram
 
 Deleting a user deletes all of their rows.
 
+**Dashboard.** `web/src/pages/Dashboard.tsx` shows one page of ten conversations
+at a time. Searching, date filtering and counting happen in the database, after
+the limit to the signed-in user. The page turns the chosen days into moments,
+because only the browser knows the user's time zone. Search reads the user's rows
+without a text index, which suits a personal history; add one if histories grow to
+many thousands of conversations.
+
 Shared between users on purpose: the **speech cache**, keyed by text, voice,
 model, rate and language, and, for operators and administrators, the **server's
 microphone**, which is one physical device.

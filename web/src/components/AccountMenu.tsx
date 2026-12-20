@@ -60,7 +60,7 @@ export function AccountMenu({ user, onHelp }: { user: User; onHelp: () => void }
       {open && (
         <div id="account-menu" className="lang-menu">
           <p className="account-email">{user.email}</p>
-          <a className="lang-option" href="#/history" onClick={() => setOpen(false)}>
+          <a className="lang-option" href="#/dashboard" onClick={() => setOpen(false)}>
             {m.history.title}
           </a>
           <a className="lang-option" href="#/settings" onClick={() => setOpen(false)}>

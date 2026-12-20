@@ -5,6 +5,7 @@ from aiohttp import web
 from app.api.schemas import (
     ConversationDetailOut,
     ConversationOut,
+    ConversationQuery,
     DeleteAccountBody,
     PhoneCallOut,
     PreferencesBody,
@@ -12,12 +13,14 @@ from app.api.schemas import (
     read_body,
     read_id,
     read_page,
+    read_query,
     respond,
     respond_page,
 )
 from app.api.security import require_user
 from app.context import CONTEXT
 from app.core.security import AccessClaims
+from app.services.history import ConversationFilter
 
 routes = web.RouteTableDef()
 
@@ -53,9 +56,10 @@ async def ws_ticket(request: web.Request) -> web.Response:
 
 @routes.get("/api/conversations")
 async def conversations(request: web.Request) -> web.Response:
-    principal, query = await require_user(request), read_page(request)
+    principal, query = await require_user(request), read_query(request, ConversationQuery)
     history = request.app[CONTEXT].require_accounts().history
-    page = await history.conversations(principal.user.id, query.limit, query.offset)
+    wanted = ConversationFilter(query.q.strip(), query.since, query.until)
+    page = await history.conversations(principal.user.id, query.limit, query.offset, wanted)
     return respond_page(ConversationOut, page, query)
 
 

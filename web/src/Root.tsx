@@ -3,14 +3,14 @@ import { api } from "./api";
 import App from "./App";
 import { useAuth } from "./auth";
 import { useI18n } from "./i18n";
-import { History } from "./pages/History";
+import { Dashboard } from "./pages/Dashboard";
 import { Settings } from "./pages/Settings";
 import { SignIn } from "./pages/SignIn";
 import { useRoute } from "./router";
 
 /**
- * Decides what this visitor may see. The call stays mounted underneath history
- * and settings, because looking something up must not hang up on anyone.
+ * Decides what this visitor may see. The call stays mounted underneath the
+ * dashboard and settings, because looking something up must not hang up on anyone.
  */
 export function Root() {
   const { state, retry } = useAuth();
@@ -34,7 +34,7 @@ export function Root() {
           <div inert={covered}>
             <App user={state.user} getTicket={api.ticket} />
           </div>
-          {route.page === "history" && <History user={state.user} id={route.id} />}
+          {route.page === "dashboard" && <Dashboard user={state.user} id={route.id} />}
           {route.page === "settings" && <Settings user={state.user} />}
         </div>
       );

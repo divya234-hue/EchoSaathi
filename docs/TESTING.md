@@ -36,12 +36,13 @@ TEST_DATABASE_URL=postgresql+asyncpg://postgres:test@localhost:5432/test \
 |---|---|---|
 | Accounts | `platform/test_auth.py` | Registration, token rotation and reuse, sign-out, roles, cross-site requests, rate limits |
 | Isolation and history | `platform/test_history.py` | One user cannot read or delete another's data; saving is off by default |
+| Dashboard | `platform/test_dashboard.py` | Search, dates and paging; no access across users, even for administrators; nothing saved while history is off |
 | WebSocket | `platform/test_websocket.py`, `test_server.py`, `test_browser_mic.py` | Tickets, origins, invalid messages, limits, cleanup after a disconnect |
 | Speech recognition | `platform/test_speech.py`, `test_stt.py` | Reconnection, pacing, reported failures |
 | Providers | `platform/test_providers.py`, `test_llm.py`, `test_tts.py`, `test_tts_stream.py` | Timeouts, retries, circuit breaker, cancellation, cache |
 | Phone calls | `platform/test_carrier.py`, `test_exotel.py` | Routing by number, timeouts, hangup, masked numbers |
 | Platform | `platform/test_platform.py` | Settings, log redaction, headers, migrations, health, metrics |
-| Web app | `web/src/test/` | Token refresh, reconnection, sign-in screens, history |
+| Web app | `web/src/test/` | Token refresh, reconnection, sign-in screens, dashboard search, paging, deletion and failures |
 
 ## Results
 
@@ -49,11 +50,11 @@ Run on 20 December 2026.
 
 | Check | Result |
 |---|---|
-| Backend, Windows 11, Python 3.14.10 | 326 tests: 325 passed, 1 skipped (the live API test); three runs in a row |
-| Backend, Linux container | The same 326 tests, five runs. The only failure each time was a missing documentation row, since added |
-| Backend, PostgreSQL 17 | 91 platform tests passed; migrations match the models |
+| Backend, Windows 11, Python 3.14.10 | 336 tests: 335 passed, 1 skipped (the live API test); two runs in a row |
+| Backend, Linux container | The same 336 tests, two runs, same result |
+| Backend, PostgreSQL 17 | 101 platform tests passed; migrations match the models |
 | Statement coverage | 90% (63% before the upgrade, including the command-line tools that are now left out) |
-| Web app | 23 tests passed; lint, types and build clean |
+| Web app | 37 tests passed; lint, types and build clean |
 | `ruff`, `mypy` | Clean |
 | `pip-audit`, `bun audit` | No known vulnerabilities |
 
@@ -63,9 +64,8 @@ tested.
 
 **CI on GitHub** ran once, on commit `ff99820`. The web, image and secret-scan jobs
 passed. The backend job failed on the missing documentation row, so its later steps
-(coverage, PostgreSQL, migrations, dependency audit) have not yet run there. The
-PostgreSQL and Linux results above predate the last small fixes, to an error
-response and a development setting.
+(coverage, PostgreSQL, migrations, dependency audit) have not yet run there. Check the latest
+run on GitHub for the current state.
 
 ## Load test
 
@@ -101,6 +101,7 @@ It is not a capacity promise.
 | Check | Result |
 |---|---|
 | Full flow in Microsoft Edge with a simulated microphone and stand-in providers: register, turn on history, talk, reply, recover from a provider drop, end, read history, reload, sign out | Passed twice on 20 December 2026 |
+| Dashboard in Microsoft Edge with the real server and sample conversations, at 320, 390 and 1280 pixels wide: search in English and Hindi, dates, paging, reading, deletion. `axe-core` found no WCAG A or AA violations in the three themes | Passed on 20 December 2026 |
 | Container image and Compose: health, migrations, non-root user, read-only files, no private files inside, clean stop | Passed on 20 December 2026 |
 | Sign-up through the Vite development server | Passed on 20 December 2026, after fixing a proxy setting that blocked it |
 

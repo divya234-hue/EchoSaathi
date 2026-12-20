@@ -8,6 +8,10 @@ be fixed in code has been. The application is ready for a supervised trial, not
 for unattended production, mainly because nothing here has been tried with real
 providers, real phone calls or physical devices since the changes.
 
+**Update, 20 December 2026:** the history page became a dashboard with search and
+date filters; see [section 13](#13-dashboard-update). Sections 1–12 describe the
+first upgrade, and their figures are from that time.
+
 ## 1. Original architecture and problems
 
 One Python process served the page, held the live call and called the providers.
@@ -165,3 +169,37 @@ to reach emergency services.
 7. Replace the screenshots, which still show the former product name.
 8. Decide whether conversations must survive a reconnection before planning for
    more than one process.
+
+## 13. Dashboard update
+
+**What was added**
+
+- A responsive dashboard at `#/dashboard`: date, duration, type and summary of
+  each saved conversation, with a page for reading the whole of it. Old
+  `#/history` links still work.
+- Search in summaries and everything said, and filtering by date
+- Ten conversations per page, loaded one page at a time
+- Deletion from the list or the conversation, after a confirmation
+- Loading, empty, no-match and error states, with a retry
+- Keyboard and screen-reader support: labelled fields, announced results, and
+  focus that follows page changes and deletions
+
+**What changed on the server.** `GET /api/conversations` accepts `q`, `from` and
+`to`. No new tables, migration, setting or dependency was needed. One privacy gap
+was closed: a late improvement to a saved summary was still written if the user had
+turned history off in the meantime.
+
+**Tests.** Ten backend and fourteen frontend tests were added. All 336 backend tests
+(one skipped) and all 37 frontend tests pass, and the platform tests also pass on
+PostgreSQL. Results and the browser check are in [TESTING.md](TESTING.md#results).
+
+**Limits**
+
+- Duration runs from opening the page or starting a new call until the end, as on
+  the existing summary card. It can include time before anyone spoke.
+- Search has no text index and does not correct spelling.
+- Phone call records are kept even when history is off; see
+  [SECURITY.md](SECURITY.md#conversations).
+- No export, bulk deletion or automatic expiry.
+- Not tested with a real screen reader, on a physical phone, or in Safari or
+  Firefox. The new Hindi, Bengali and Marathi wording needs native review.

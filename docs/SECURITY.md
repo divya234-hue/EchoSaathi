@@ -35,7 +35,12 @@ the command line, never through the API.
   number nobody owns is ended, not shown to someone else.
 - **Saving history is off by default**, because a transcript also holds the
   other person's words. When it is on, text and summaries are stored; audio
-  never is.
+  never is. The setting is checked again at the moment of saving. Turning it off
+  stops new writes, including a late improvement to a summary, but keeps earlier
+  conversations until the user deletes them.
+- **Phone call records are separate.** The time, masked caller number and how the
+  call ended are kept for the number's owner even when history is off. They hold
+  no conversation text. They cannot be deleted one by one, only with the account.
 - Deleting an account deletes its conversations, phone call records, phone
   routes and sessions.
 
@@ -107,5 +112,7 @@ agreements that apply to you. This project makes no compliance claim.
   database.
 - Rate limits are per process and reset on restart.
 - Saved history has no automatic expiry.
+- Dashboard search words are part of a request address. The server does not log
+  them, but a proxy's access log may.
 - Synthesised replies are cached as unencrypted audio files in `backend/cache`,
   up to 200 MB.

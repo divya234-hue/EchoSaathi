@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import ColumnElement, delete, exists, func, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from app.core.errors import NotFound
@@ -29,6 +29,29 @@ class FinishedCall:
     summary: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class ConversationFilter:
+    text: str = ""
+    since: datetime | None = None  # included
+    until: datetime | None = None  # not included
+
+    def conditions(self) -> list[ColumnElement[bool]]:
+        found: list[ColumnElement[bool]] = []
+        if self.since:
+            found.append(Conversation.started_at >= self.since)
+        if self.until:
+            found.append(Conversation.started_at < self.until)
+        if self.text:
+            # Fields are read out of the JSON, where other scripts are stored escaped.
+            fields = [Conversation.summary[key].as_string() for key in ("who", "agreed", "next")]
+            said = exists().where(
+                Message.conversation_id == Conversation.id,
+                Message.text.icontains(self.text, autoescape=True),
+            )
+            found.append(or_(*(f.icontains(self.text, autoescape=True) for f in fields), said))
+        return found
+
+
 class HistoryService:
     def __init__(self, database: Database) -> None:
         self._db = database
@@ -36,7 +59,9 @@ class HistoryService:
     async def save(self, user_id: uuid.UUID, call: FinishedCall) -> uuid.UUID | None:
         """Store a finished call if its user keeps history. Returns its id if stored."""
         async with self._db.session() as db:
-            if not await db.scalar(select(User.save_history).where(User.id == user_id)):
+            # Locked, so turning history off either waits for this or prevents it.
+            keeps = select(User.save_history).where(User.id == user_id).with_for_update(read=True)
+            if not await db.scalar(keeps):
                 return None
             row = Conversation(
                 user_id=user_id,
@@ -59,31 +84,45 @@ class HistoryService:
     async def update_summary(
         self, user_id: uuid.UUID, conversation_id: uuid.UUID, summary: dict[str, Any]
     ) -> None:
+        """Improve a saved summary, unless the user has turned history off meanwhile."""
         async with self._db.session() as db:
             await db.execute(
                 update(Conversation)
-                .where(Conversation.id == conversation_id, Conversation.user_id == user_id)
+                .where(
+                    Conversation.id == conversation_id,
+                    Conversation.user_id == user_id,
+                    exists().where(User.id == user_id, User.save_history),
+                )
                 .values(summary=summary)
             )
 
     async def conversations(
-        self, user_id: uuid.UUID, limit: int, offset: int
+        self,
+        user_id: uuid.UUID,
+        limit: int,
+        offset: int,
+        wanted: ConversationFilter = ConversationFilter(),
     ) -> Page[Conversation]:
-        return await self._page(Conversation, user_id, limit, offset)
+        return await self._page(Conversation, user_id, limit, offset, *wanted.conditions())
 
     async def phone_calls(self, user_id: uuid.UUID, limit: int, offset: int) -> Page[PhoneCall]:
         return await self._page(PhoneCall, user_id, limit, offset)
 
     async def _page[T: (Conversation, PhoneCall)](
-        self, model: type[T], user_id: uuid.UUID, limit: int, offset: int
+        self,
+        model: type[T],
+        user_id: uuid.UUID,
+        limit: int,
+        offset: int,
+        *conditions: ColumnElement[bool],
     ) -> Page[T]:
         async with self._db.session() as db:
             total = await db.scalar(
-                select(func.count()).select_from(model).where(model.user_id == user_id)
+                select(func.count()).select_from(model).where(model.user_id == user_id, *conditions)
             )
             rows = await db.scalars(
                 select(model)
-                .where(model.user_id == user_id)
+                .where(model.user_id == user_id, *conditions)
                 .order_by(model.started_at.desc(), model.id)
                 .limit(limit)
                 .offset(offset)

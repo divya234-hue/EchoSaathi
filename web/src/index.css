@@ -1273,3 +1273,159 @@
     gap: 12px;
   }
 }
+
+/* The dashboard: one column on a phone, more where there is room. */
+@layer components {
+  .sheet-wide {
+    max-width: 1040px;
+  }
+  .notice-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 16px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    background: var(--surface);
+    padding: 8px 14px;
+    font-family: var(--font-indic);
+    font-size: 16px;
+  }
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    margin-top: 14px;
+    padding: 14px;
+  }
+  .filters-text,
+  .filters-wide {
+    grid-column: 1 / -1;
+  }
+  @media (min-width: 760px) {
+    .filters {
+      grid-template-columns: 1fr 190px 190px;
+    }
+    .filters-text {
+      grid-column: auto;
+    }
+  }
+  .filters .link {
+    justify-self: start;
+  }
+  .filters [aria-invalid="true"] {
+    border-color: var(--warn);
+  }
+  .section-title {
+    margin: 22px 0 0;
+    font-family: var(--font-display);
+    font-size: 21px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .section-title:focus {
+    outline: none;
+  }
+  .status-line {
+    min-height: 24px;
+    margin: 2px 0 10px;
+    font-family: var(--font-indic);
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: 12px;
+  }
+  [aria-busy="true"] .cards {
+    opacity: 0.6;
+  }
+  .card {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    padding: 14px 16px 4px;
+    font-family: var(--font-indic);
+  }
+  .card:hover,
+  .card:focus-within {
+    border-color: var(--accent-text);
+  }
+  .card-title {
+    font-family: var(--font-display);
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  /* The whole card opens the conversation; Delete sits above that area. */
+  .card-title a::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+  .card-facts {
+    margin: 4px 0 10px;
+    font-family: var(--font-indic);
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .card-facts > * {
+    white-space: nowrap;
+  }
+  .card-summary {
+    margin-bottom: auto;
+  }
+  .card-summary dd {
+    display: -webkit-box;
+    margin: 2px 0 8px;
+    overflow: hidden;
+    font-size: 16px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .card-delete {
+    position: relative;
+    align-self: flex-end;
+    padding: 0 4px;
+    font-size: 16px;
+  }
+  .pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 14px;
+    font-family: var(--font-indic);
+    font-size: 16px;
+  }
+  .btn-quiet {
+    min-height: 44px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    padding: 0 16px;
+    font-family: var(--font-indic);
+    color: var(--ink);
+  }
+  .btn-quiet[aria-disabled="true"] {
+    cursor: default;
+    opacity: 0.55;
+  }
+  .reading {
+    max-width: 640px;
+  }
+  .summary-full {
+    display: block;
+  }
+}

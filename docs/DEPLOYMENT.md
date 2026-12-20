@@ -156,6 +156,14 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json
 
 The user must have the app open to receive a call.
 
+## Conversation history
+
+There is nothing to configure. Each user turns saving on in **Settings**, and
+finds, reads and deletes conversations on the **Dashboard**. Administrators cannot
+read other users' conversations through the app, but anyone with access to the
+database or its backups can. Leave query strings out of your proxy's access log,
+because dashboard searches appear there.
+
 ## Updating
 
 Back up first. Migrations run before the new version starts.

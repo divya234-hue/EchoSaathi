@@ -60,7 +60,8 @@ EchoSaathi turns the other person's speech into large on-screen text, suggests a
 | Phone-line simulation | Implemented | Live 8 kHz, band-limited, µ-law and noise transform for testing |
 | Voice cloning | Implemented, optional | Needs a voice embedding generated beforehand; applies to Hindi replies only |
 | Accounts | Implemented | Email and password, short sessions, three roles; can be turned off for personal use |
-| Conversation history | Implemented, off by default | Each user may save transcripts and summaries, and delete them; audio is never saved |
+| Conversation history | Implemented, off by default | Each user may save transcripts and summaries; audio is never saved |
+| Dashboard | Implemented | Search saved conversations, filter them by date, read and delete them, on a phone or a computer |
 | Reconnection | Implemented | The page and the speech-to-text connection recover on their own and show their state |
 | Monitoring | Implemented | Structured logs, health checks and Prometheus metrics |
 | Exotel phone calls | **Pilot** | Inbound calls, routed to the user who owns the number; disabled unless `EXOTEL_WS_TOKEN` is set |
@@ -190,7 +191,7 @@ The reasoning behind these choices is recorded in [docs/DECISIONS.md](docs/DECIS
 | requests | HTTP client | Gnani REST and SSE, LLM completions and Exotel hangup |
 | sounddevice | Audio device access | Server microphone capture and speaker playback |
 | NumPy | Numerical audio processing | µ-law codec and phone-line simulation |
-| React 19 | User interface | Conversation, sign-in, history and settings screens |
+| React 19 | User interface | Conversation, sign-in, dashboard and settings screens |
 | TypeScript 7 | Frontend language | Typed UI and WebSocket message definitions |
 | Vite 8 | Frontend tooling | Development server, `/ws` proxy and production build |
 | Tailwind CSS 4 | Styling | Layout utilities alongside CSS variables for themes |
@@ -231,7 +232,7 @@ EchoSaathi/
 │   └── src/
 │       ├── Root.tsx          # Sign-in and page routing
 │       ├── App.tsx           # Conversation screen
-│       ├── pages/            # Sign-in, history, settings
+│       ├── pages/            # Sign-in, dashboard, settings
 │       ├── components/
 │       ├── api.ts, auth.tsx  # HTTP client and session
 │       ├── ws.ts, talk.ts    # Live connection, audio capture and playback
@@ -439,8 +440,8 @@ bun run build
 
 | Suite | Result |
 |---|---|
-| Backend | 326 tests: 325 passed, 1 skipped (the live API test); 90% of statements covered, excluding manual tools |
-| Frontend | 23 tests passed |
+| Backend | 336 tests: 335 passed, 1 skipped (the live API test); 90% of statements covered, excluding manual tools |
+| Frontend | 37 tests passed |
 
 A load test with 50 simultaneous simulated calls on one development machine had no errors. It excludes real provider delays. Methods, figures and what was **not** tested, including real provider and phone calls since the latest changes, are in [docs/TESTING.md](docs/TESTING.md).
 

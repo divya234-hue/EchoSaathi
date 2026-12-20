@@ -64,10 +64,23 @@ A session response:
 | `PATCH /api/me` | `save_history`: true or false | `200` user |
 | `DELETE /api/me` | `password` | `204`; deletes the account and all its data |
 | `POST /api/ws-ticket` | none | `200` `{"ticket": "..."}`, valid once for 30 seconds |
-| `GET /api/conversations` | `limit` (1–100, default 20), `offset` | `200` page of conversations |
+| `GET /api/conversations` | `limit` (1–100, default 20), `offset`, and the filters below | `200` page of conversations, newest first |
 | `GET /api/conversations/{id}` | none | `200` conversation with `messages` |
 | `DELETE /api/conversations/{id}` | none | `204` |
 | `GET /api/phone-calls` | `limit`, `offset` | `200` page of phone calls, caller number masked |
+
+Filters for `/api/conversations`, all optional and combined:
+
+| Filter | Meaning |
+|---|---|
+| `q` | Up to 100 characters, found anywhere in the summary or in what was said. Upper and lower case are treated alike (for non-Latin alphabets, only on PostgreSQL) |
+| `from` | Conversations that started at or after this moment |
+| `to` | Conversations that started before this moment |
+
+`from` and `to` are ISO 8601 times with a time zone, such as
+`2026-03-10T00:00:00+05:30`; encode `+` as `%2B` in a URL. `total` counts the
+matches. A time without a zone, `from` not before `to`, or an unknown parameter
+returns `422`.
 
 Pages have the form `{"items": [...], "total": 0, "limit": 20, "offset": 0}`.
 Another user's conversation returns `404`, the same as one that does not exist.

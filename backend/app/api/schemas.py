@@ -2,10 +2,10 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
 from aiohttp import web
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.core.errors import ValidationFailed
 from app.db.models import Role
@@ -49,6 +49,20 @@ class PhoneRouteBody(RequestBody):
 class PageQuery(RequestBody):
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     offset: Annotated[int, Field(ge=0, le=100_000)] = 0
+
+
+class ConversationQuery(PageQuery):
+    # PostgreSQL text cannot hold a NUL, so no conversation can contain one.
+    q: Annotated[str, Field(max_length=100, pattern=r"^[^\x00]*$")] = ""
+    # The browser sends moments, because only it knows the user's time zone.
+    since: Annotated[AwareDatetime | None, Field(alias="from")] = None
+    until: Annotated[AwareDatetime | None, Field(alias="to")] = None
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.since and self.until and self.since >= self.until:
+            raise ValueError("'from' must be before 'to'")
+        return self
 
 
 class ResponseBody(BaseModel):
@@ -115,8 +129,12 @@ async def read_body[T: RequestBody](request: web.Request, model: type[T]) -> T:
 
 
 def read_page(request: web.Request) -> PageQuery:
+    return read_query(request, PageQuery)
+
+
+def read_query[T: RequestBody](request: web.Request, model: type[T]) -> T:
     try:
-        return PageQuery.model_validate(dict(request.query))
+        return model.model_validate(dict(request.query))
     except ValidationError as exc:
         raise ValidationFailed(_describe(exc)) from None
 

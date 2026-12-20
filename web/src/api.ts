@@ -35,6 +35,9 @@ export type PhoneCall = {
   end_reason: string;
 };
 
+/** Days are `YYYY-MM-DD` in the user's own time zone; `to` is included. */
+export type Filters = { q: string; from: string; to: string };
+
 export type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 
 type Session = { access_token: string; expires_in: number; user: User };
@@ -125,7 +128,24 @@ async function authorised<T>(method: string, path: string, body?: unknown): Prom
   return request<T>(method, path, body);
 }
 
-const page = (path: string, offset: number) => `${path}?limit=20&offset=${offset}`;
+const TALKS_PER_PAGE = 10;
+
+/** Midnight at the start of a day, where the user is. `days` later, if given. */
+function startOfDay(date: string, days = 0): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(year, month - 1, day + days).toISOString();
+}
+
+function conversationQuery(page: number, { q, from, to }: Filters): string {
+  const query = new URLSearchParams({
+    limit: String(TALKS_PER_PAGE),
+    offset: String(page * TALKS_PER_PAGE),
+  });
+  if (q.trim()) query.set("q", q.trim());
+  if (from) query.set("from", startOfDay(from));
+  if (to) query.set("to", startOfDay(to, 1));
+  return query.toString();
+}
 
 export const api = {
   config: () => request<ServerConfig>("GET", "/api/config"),
@@ -149,11 +169,15 @@ export const api = {
   saveHistory: (save_history: boolean) => authorised<User>("PATCH", "/api/me", { save_history }),
   ticket: () =>
     authorised<{ ticket: string }>("POST", "/api/ws-ticket").then((body) => body.ticket),
-  conversations: (offset: number) =>
-    authorised<Page<Conversation>>("GET", page("/api/conversations", offset)),
+  conversations: (page: number, filters: Filters) =>
+    authorised<Page<Conversation>>(
+      "GET",
+      `/api/conversations?${conversationQuery(page, filters)}`,
+    ),
   conversation: (id: string) =>
     authorised<ConversationDetail>("GET", `/api/conversations/${encodeURIComponent(id)}`),
   deleteConversation: (id: string) =>
     authorised<void>("DELETE", `/api/conversations/${encodeURIComponent(id)}`),
-  phoneCalls: (offset: number) => authorised<Page<PhoneCall>>("GET", page("/api/phone-calls", offset)),
+  phoneCalls: (offset: number) =>
+    authorised<Page<PhoneCall>>("GET", `/api/phone-calls?limit=20&offset=${offset}`),
 };

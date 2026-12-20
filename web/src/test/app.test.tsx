@@ -193,7 +193,8 @@ test("every language has every sentence", () => {
 });
 
 test("unknown addresses show the call", () => {
-  expect(parseRoute("#/history/abc")).toEqual({ page: "history", id: "abc" });
+  expect(parseRoute("#/dashboard/abc")).toEqual({ page: "dashboard", id: "abc" });
+  expect(parseRoute("#/history/abc")).toEqual({ page: "dashboard", id: "abc" });
   expect(parseRoute("#/anything")).toEqual({ page: "call" });
   expect(parseRoute("")).toEqual({ page: "call" });
 });

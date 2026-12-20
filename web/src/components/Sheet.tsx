@@ -1,15 +1,23 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { useI18n } from "../i18n";
 
-/** A full page over the call, with one way back. */
-export function Sheet({ title, children }: { title: string; children: ReactNode }) {
+/** A full page over the call, with one way back. `wide` uses the room on a large screen. */
+export function Sheet({
+  title,
+  wide = false,
+  children,
+}: {
+  title: string;
+  wide?: boolean;
+  children: ReactNode;
+}) {
   const { m } = useI18n();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
   return (
     <div className="sheet-cover">
-      <div className="screen sheet">
+      <div className={`screen sheet ${wide ? "sheet-wide" : ""}`}>
         <header className="sheet-top">
           <a className="link" href="#/">
             ← {m.account.back}
