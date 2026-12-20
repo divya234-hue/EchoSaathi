@@ -287,9 +287,9 @@ class CarrierCall:
         await self.mic.start()
         await target.send({"type": "carrier", "state": "live",
                            "from": self.caller})
-        # Masked, never the number itself: this line is what says whether the
-        # start event carried a caller and a call SID at all.
-        log.info("carrier.live", extra={"caller": self.caller,
+        # Whether the start event carried a caller and a call SID at all. Not the
+        # digits, even masked: logs may be kept when the user keeps no history.
+        log.info("carrier.live", extra={"has_caller": self.caller != mask_number(""),
                                         "has_call_sid": bool(self.call_sid)})
         return None
 
@@ -506,7 +506,7 @@ class CarrierCall:
         await self._record()
 
     async def _record(self):
-        """Keep who, when and why for the owner. Never the caller's number."""
+        """Offer who, when and why to the owner's history, which may decline it."""
         accounts = self.context.accounts
         if accounts is None or self.user_id is None:
             return

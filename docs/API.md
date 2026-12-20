@@ -67,7 +67,7 @@ A session response:
 | `GET /api/conversations` | `limit` (1–100, default 20), `offset`, and the filters below | `200` page of conversations, newest first |
 | `GET /api/conversations/{id}` | none | `200` conversation with `messages` |
 | `DELETE /api/conversations/{id}` | none | `204` |
-| `GET /api/phone-calls` | `limit`, `offset` | `200` page of phone calls, caller number masked |
+| `GET /api/phone-calls` | `limit`, `offset` | `200` page of phone calls, caller number masked. New calls are added only while `save_history` is on |
 
 Filters for `/api/conversations`, all optional and combined:
 

@@ -162,7 +162,7 @@ export const en: Messages = {
     next: "Next",
     empty: "No saved conversations yet.",
     on: "Saving is on. Finished conversations are kept until you delete them.",
-    off: "Saving is off, so finished conversations are not kept.",
+    off: "Saving is off, so finished conversations and phone calls are not kept.",
     openSettings: "Open settings",
     more: "Show more",
     delete: "Delete",
@@ -178,7 +178,7 @@ export const en: Messages = {
   settings: {
     title: "Settings",
     saveHistory: "Save my conversations",
-    saveHistoryNote: "Keeps the text and summary of finished conversations. Audio is never saved.",
+    saveHistoryNote: "Keeps the text and summary of finished conversations, and the time and last four digits of phone calls. Audio is never saved.",
     signOutAll: "Sign out everywhere",
     signOutAllNote: "Ends your sessions on every device, including this one.",
     deleteAccount: "Delete account",

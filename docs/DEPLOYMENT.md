@@ -158,8 +158,10 @@ The user must have the app open to receive a call.
 
 ## Conversation history
 
-There is nothing to configure. Each user turns saving on in **Settings**, and
-finds, reads and deletes conversations on the **Dashboard**. Administrators cannot
+There is nothing to configure. Each user turns saving on in **Settings**. It
+covers conversations and phone call records, and is off for new accounts, so the
+server has no complete call log; use Exotel's for that. Users
+find, read and delete conversations on the **Dashboard**. Administrators cannot
 read other users' conversations through the app, but anyone with access to the
 database or its backups can. Leave query strings out of your proxy's access log,
 because dashboard searches appear there.

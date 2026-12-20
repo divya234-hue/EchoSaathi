@@ -229,10 +229,15 @@ erDiagram
 | `users` | email, password hash, role, whether to save history |
 | `refresh_tokens` | hashes of issued refresh tokens, grouped by sign-in session |
 | `conversations`, `messages` | finished conversations of users who turned history on |
-| `phone_calls` | time, masked caller number and how the call ended |
+| `phone_calls` | time, masked caller number and how the call ended, for users who turned history on |
 | `phone_routes` | which user answers each phone number |
 
 Deleting a user deletes all of their rows.
+
+**The history setting** is enforced inside `HistoryService`, the only code that
+writes conversations and call records, in the same transaction as the write. Any
+new kind of call, including outbound calls if they are added, must save through
+`record_phone_call`.
 
 **Dashboard.** `web/src/pages/Dashboard.tsx` shows one page of ten conversations
 at a time. Searching, date filtering and counting happen in the database, after

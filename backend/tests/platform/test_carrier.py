@@ -11,7 +11,9 @@ from tests.platform.base import CARRIER_TOKEN, AppTest, FakeMic
 ASHA_LINE, BEN_LINE = "+915550000001", "+915550000002"
 
 
-class CarrierTest(AppTest):
+class PhoneTest(AppTest):
+    """Two users, each with a phone number."""
+
     overrides = {"exotel_max_calls": 2}
 
     async def asyncSetUp(self):
@@ -35,10 +37,23 @@ class CarrierTest(AppTest):
         await line.send_json({"event": "start", "start": fields | start})
         return line
 
+    async def set_history(self, user, enabled):
+        response = await self.client.patch(
+            "/api/me", json={"save_history": enabled}, headers=user["headers"]
+        )
+        self.assertEqual(response.status, 200)
+
     async def records(self, user):
         response = await self.client.get("/api/phone-calls", headers=user["headers"])
         return (await response.json())["items"]
 
+    async def settled(self):
+        """Every call is over and saved. A save may outlive the call that started it."""
+        pages, cleanup = self.context.pages, self.context.cleanup
+        await self.eventually(lambda: pages._phone_calls == 0 and not cleanup._tasks)
+
+
+class CarrierTest(PhoneTest):
     async def test_two_calls_reach_only_their_own_users(self):
         pages = {
             who: await self.open_page(who_user)
@@ -59,12 +74,13 @@ class CarrierTest(AppTest):
                 await lines["asha"].receive()
 
     async def test_the_call_is_recorded_for_its_owner_without_the_number(self):
+        await self.set_history(self.asha, True)
         page = await self.open_page(self.asha)
         line = await self.ring(ASHA_LINE)
         await self.until(page, "carrier")
         await line.send_json({"event": "stop"})
         await self.closed_with(line)
-        await self.eventually(lambda: self.context.pages._phone_calls == 0)
+        await self.settled()
         [record] = await self.records(self.asha)
         self.assertEqual(record["end_reason"], "caller_hangup")
         self.assertEqual(record["caller_masked"], "••••5678")

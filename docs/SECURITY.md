@@ -34,13 +34,22 @@ the command line, never through the API.
 - A phone call reaches only the user who owns the dialled number. A call to a
   number nobody owns is ended, not shown to someone else.
 - **Saving history is off by default**, because a transcript also holds the
-  other person's words. When it is on, text and summaries are stored; audio
-  never is. The setting is checked again at the moment of saving. Turning it off
-  stops new writes, including a late improvement to a summary, but keeps earlier
-  conversations until the user deletes them.
-- **Phone call records are separate.** The time, masked caller number and how the
-  call ended are kept for the number's owner even when history is off. They hold
-  no conversation text. They cannot be deleted one by one, only with the account.
+  other person's words. When it is on, text, summaries and phone call records
+  are stored; audio never is.
+- **The setting counts at the moment of saving**, which is when a conversation or
+  call ends. It is read in the same transaction as the write, so background work
+  that finishes late cannot save anything after history is turned off. Turning it
+  off during a call means that the call is not kept; turning it on during a call
+  means that it is.
+- **Turning history off deletes nothing.** Earlier conversations and call records
+  stay visible to their owner. Conversations can be deleted one by one.
+- **Phone call records** hold the start and end times, the carrier's call ID, the
+  last four digits of the caller's number and how the call ended. They follow the
+  same setting and belong to the owner of the dialled number. They can be deleted
+  only with the account.
+- With history off, the server still keeps anonymous call counts and writes
+  technical log events, such as that a call started or ended. These hold no
+  digits of the caller's number. Exotel keeps its own call records.
 - Deleting an account deletes its conversations, phone call records, phone
   routes and sessions.
 

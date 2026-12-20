@@ -74,6 +74,9 @@ call. While the call is live:
 - if the page closes, the call is hung up: nothing is left listening with
   nobody to show it to.
 
+A record of the call is kept only if the number's owner has history turned on when
+the call ends; see [SECURITY.md](SECURITY.md#conversations).
+
 `EXOTEL_MAX_CALLS` limits calls at the same time (default 1); more are refused
 with `409`. A call is also refused while the page is showing a finished call; the
 page's "New call" re-arms it. A stream that does not start within 10 seconds, is

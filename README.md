@@ -60,7 +60,7 @@ EchoSaathi turns the other person's speech into large on-screen text, suggests a
 | Phone-line simulation | Implemented | Live 8 kHz, band-limited, µ-law and noise transform for testing |
 | Voice cloning | Implemented, optional | Needs a voice embedding generated beforehand; applies to Hindi replies only |
 | Accounts | Implemented | Email and password, short sessions, three roles; can be turned off for personal use |
-| Conversation history | Implemented, off by default | Each user may save transcripts and summaries; audio is never saved |
+| Conversation history | Implemented, off by default | Each user may save transcripts, summaries and phone call records; audio is never saved |
 | Dashboard | Implemented | Search saved conversations, filter them by date, read and delete them, on a phone or a computer |
 | Reconnection | Implemented | The page and the speech-to-text connection recover on their own and show their state |
 | Monitoring | Implemented | Structured logs, health checks and Prometheus metrics |
@@ -440,7 +440,7 @@ bun run build
 
 | Suite | Result |
 |---|---|
-| Backend | 336 tests: 335 passed, 1 skipped (the live API test); 90% of statements covered, excluding manual tools |
+| Backend | 347 tests: 346 passed, 1 skipped (the live API test); 90% of statements covered, excluding manual tools |
 | Frontend | 37 tests passed |
 
 A load test with 50 simultaneous simulated calls on one development machine had no errors. It excludes real provider delays. Methods, figures and what was **not** tested, including real provider and phone calls since the latest changes, are in [docs/TESTING.md](docs/TESTING.md).

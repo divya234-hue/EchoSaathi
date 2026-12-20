@@ -9,8 +9,9 @@ for unattended production, mainly because nothing here has been tried with real
 providers, real phone calls or physical devices since the changes.
 
 **Update, 20 December 2026:** the history page became a dashboard with search and
-date filters; see [section 13](#13-dashboard-update). Sections 1–12 describe the
-first upgrade, and their figures are from that time.
+date filters ([section 13](#13-dashboard-update)), and phone call records now follow
+the history setting ([section 14](#14-call-record-privacy)). Sections 1–12 describe
+the first upgrade, and their figures are from that time.
 
 ## 1. Original architecture and problems
 
@@ -189,17 +190,46 @@ to reach emergency services.
 was closed: a late improvement to a saved summary was still written if the user had
 turned history off in the meantime.
 
-**Tests.** Ten backend and fourteen frontend tests were added. All 336 backend tests
-(one skipped) and all 37 frontend tests pass, and the platform tests also pass on
-PostgreSQL. Results and the browser check are in [TESTING.md](TESTING.md#results).
+**Tests.** Ten backend and fourteen frontend tests were added. All passed, with the
+platform tests also run on PostgreSQL. Results and the browser check are in [TESTING.md](TESTING.md#results).
 
 **Limits**
 
 - Duration runs from opening the page or starting a new call until the end, as on
   the existing summary card. It can include time before anyone spoke.
 - Search has no text index and does not correct spelling.
-- Phone call records are kept even when history is off; see
-  [SECURITY.md](SECURITY.md#conversations).
+- Phone call records were still kept when history was off. Section 14 changes this.
 - No export, bulk deletion or automatic expiry.
 - Not tested with a real screen reader, on a physical phone, or in Safari or
   Firefox. The new Hindi, Bengali and Marathi wording needs native review.
+
+## 14. Call record privacy
+
+**Decision.** When a user has history off, no new phone call record is stored
+either. The existing setting controls both, and there is no new one.
+
+| Case | Behaviour |
+|---|---|
+| History off when the call ends, including for new accounts | Nothing is stored |
+| History on when the call ends | The call is stored for the number's owner |
+| Setting changed during a call | The value when the call ends decides, as for conversations |
+| Late work, such as a slow hangup or a closed page | The setting is read in the same transaction as the write, so nothing is stored after it is turned off |
+| Records saved earlier | Kept, and still visible to their owner |
+| Account deleted, even during a call | All records are deleted and none is added |
+
+**Changes.** The check is inside `HistoryService.record_phone_call`, the only place
+that writes call records. The `carrier.live` log event no longer includes the last
+digits of the caller's number. The Settings and Dashboard text in all four languages
+now says that the setting covers phone calls. There is no migration, and no existing
+data was changed.
+
+**Outbound calls.** EchoSaathi cannot place calls, so only inbound calls could be
+tested from start to finish. The rule does not depend on direction, and a test
+covers the shared save step that an outbound feature would have to use.
+
+**Effect to know about.** History is off for new accounts, so their calls now leave
+no record in EchoSaathi. Operators who need a full call log should use Exotel's.
+
+**Tests.** Eleven backend integration tests were added. Nine of them failed before the
+change. All 347 backend tests (one skipped) and all 37 frontend tests pass; see
+[TESTING.md](TESTING.md#results).

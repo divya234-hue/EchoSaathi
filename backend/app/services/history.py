@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import ColumnElement, delete, exists, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.errors import NotFound
@@ -59,9 +60,7 @@ class HistoryService:
     async def save(self, user_id: uuid.UUID, call: FinishedCall) -> uuid.UUID | None:
         """Store a finished call if its user keeps history. Returns its id if stored."""
         async with self._db.session() as db:
-            # Locked, so turning history off either waits for this or prevents it.
-            keeps = select(User.save_history).where(User.id == user_id).with_for_update(read=True)
-            if not await db.scalar(keeps):
+            if not await self._keeps_history(db, user_id):
                 return None
             row = Conversation(
                 user_id=user_id,
@@ -80,6 +79,16 @@ class HistoryService:
             db.add(row)
             await db.flush()
             return row.id
+
+    @staticmethod
+    async def _keeps_history(db: AsyncSession, user_id: uuid.UUID) -> bool:
+        """Ask in the same transaction as the write, never earlier.
+
+        The row is locked, so turning history off either waits for the write or
+        prevents it. A deleted user keeps nothing.
+        """
+        keeps = select(User.save_history).where(User.id == user_id).with_for_update(read=True)
+        return bool(await db.scalar(keeps))
 
     async def update_summary(
         self, user_id: uuid.UUID, conversation_id: uuid.UUID, summary: dict[str, Any]
@@ -151,6 +160,13 @@ class HistoryService:
         if deleted is None:
             raise NotFound("Conversation not found.")
 
-    async def record_phone_call(self, call: PhoneCall) -> None:
+    async def record_phone_call(self, call: PhoneCall) -> bool:
+        """Store a finished call if its user keeps history. Returns whether it was stored.
+
+        Every call record, in either direction, must be written through here.
+        """
         async with self._db.session() as db:
+            if not await self._keeps_history(db, call.user_id):
+                return False
             db.add(call)
+            return True
