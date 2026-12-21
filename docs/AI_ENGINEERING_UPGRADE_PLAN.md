@@ -1,0 +1,479 @@
+# AI engineering upgrade: audit and plan
+
+Plan for two features: an **AI engineering dashboard** and **real-time translation**.
+It was written on 21 December 2026 from commit `c25ea93`. Nothing in the
+application was changed to write it.
+
+Status: **proposal, waiting for approval.** Section 11 lists the decisions needed
+before phase 1.
+
+## Contents
+
+1. [Current architecture](#1-current-architecture)
+2. [Files to change](#2-files-to-change)
+3. [New files](#3-new-files)
+4. [Metrics: definitions and schema](#4-metrics-definitions-and-schema)
+5. [Translation pipeline](#5-translation-pipeline)
+6. [HTTP API](#6-http-api)
+7. [WebSocket messages](#7-websocket-messages)
+8. [Security and privacy](#8-security-and-privacy)
+9. [Test plan](#9-test-plan)
+10. [Phases](#10-phases)
+11. [Risks, breaking changes and open questions](#11-risks-breaking-changes-and-open-questions)
+
+---
+
+## 1. Current architecture
+
+### Backend
+
+One aiohttp process (`backend/server.py` → `app/main.py:make_app`). Live call state
+is held in memory, so the app cannot run as several processes (D-017).
+
+| Part | Where | What matters for this plan |
+|---|---|---|
+| Startup | `app/main.py`, `app/context.py` | `Context` holds settings, the page registry and the database services. Provider calls run in a 64-thread pool |
+| WebSocket | `app/websocket/handler.py` | Admission (ticket or bearer, origin check), rate limits per connection, dispatch, `hello`, a session limit |
+| One call | `app/websocket/call.py` (`Call`) | Transcript → `transcript` message → suggestions in the background. Replies are spoken one at a time, in order, under `speaking`. End → quick summary → model summary → save |
+| Protocol | `app/websocket/protocol.py`, `web/src/types.ts` | Pydantic models for client messages. Unknown types are ignored, which allows additive changes |
+| Speech to text | `stt.py` | Prisma v3.0 streaming, `language_code: indic-auto`, provider-reported `latency` and `audio_duration_ms` per final transcript. Reconnects up to 5 times |
+| Text to speech | `tts.py` | Timbre v3.0 over SSE, disk cache, `reply_language()` = caller's language or `hi-IN`. The cloned voice is Hindi only |
+| Language model | `llm.py` → `app/integrations/chat.py` | OpenAI-compatible client, OpenCode Go `deepseek-v4.1-flash`. Deadline, one retry, **one shared circuit breaker**, metrics. Blocking, run with `asyncio.to_thread` |
+| Telephony | `exotel.py` | The carrier feeds the owner's page through `Call.on_transcript` and speaks through `Carrier.speak` |
+| Accounts | `app/services/auth.py`, `app/api/security.py` | Roles `user` < `operator` < `admin`. `require_user(request, Role.ADMIN)` guards admin routes |
+| History | `app/services/history.py` | Only when the user has `save_history`. Every query is limited to one user |
+| Metrics | `app/core/metrics.py`, `/metrics` | Prometheus, in-process, with fixed label sets. `/metrics` needs `METRICS_TOKEN` |
+| Logs | `app/core/logging.py` | Event name plus fields, secret field names and patterns redacted. Rule: never log conversation text |
+| Configuration | `app/core/config.py` | `Settings` at startup; `LLMConfig`, `ExotelConfig` read when used. `tests/test_docs.py` checks that every variable is in `docs/DEPLOYMENT.md` |
+
+**Measured today:** STT latency as reported by Prisma, TTS time to first audio
+(uncached only), LLM duration (successes only), request counts per outcome for STT
+connections, TTS and LLM, open sockets, active phone calls, open circuits.
+
+**Not measured today:** LLM latency by purpose, failed-request duration, time a
+reply waits behind another, time from transcript to suggestions, abnormal socket
+closes, active speech sessions, anything about translation. No measurement history
+is kept: Prometheus counters start again at zero on every restart, and nothing
+stores them.
+
+### Languages today
+
+| Layer | Languages | Evidence |
+|---|---|---|
+| Recognition (Prisma v3.0) | "9 Indic + English", automatic detection | `docs/API-NOTES.md`. **Which nine is not recorded in the repository** |
+| Speech (Timbre v3.0) | "all 10 languages" per voice | `docs/API-NOTES.md`, same gap |
+| Fixed phrases (`chips.py`) | en, hi, bn, mr, gu, pa, or, ta, te, kn, ml | 11 entries, one more than the 10 above, so one of them is not a Prisma language |
+| Language model prompt (`llm.py`) | The same 11 | No quality check per language |
+| Interface | en, hi, bn, mr | `web/src/i18n` |
+| Translation | **None.** Gnani's notes say Prisma does not translate | `docs/API-NOTES.md` |
+
+Detection is not reliable between close languages: a Bengali line was detected as
+`mr-IN` in one of two runs (`docs/LLM-NOTES.md`).
+
+### Frontend
+
+React 19 + TypeScript, hash routes `#/`, `#/dashboard[/id]`, `#/settings`
+(`web/src/router.ts`, `Root.tsx`). The call stays mounted under other pages.
+`call/useCall.ts` holds call state, `Transcript.tsx` draws lines, `TopBar.tsx` holds
+navigation. The design system and its rules are in [FRONTEND.md](FRONTEND.md).
+`api.ts` already knows the user's `role`. **There is no chart library**, and the
+only runtime dependencies are React and React DOM.
+
+### Tests
+
+Backend: 347 tests (1 live test skipped) with fake providers
+(`tests/platform/base.py`: `FakeMic`, patched `tts` and `llm`), SQLite or
+PostgreSQL. Load test: `backend/loadtest/run.py`, up to 50 simulated calls.
+Frontend: 47 Vitest tests with a fake socket. All must keep passing.
+
+---
+
+## 2. Files to change
+
+| File | Change | Phase |
+|---|---|---|
+| `backend/app/core/metrics.py` | New Prometheus series (section 4). Existing names and labels stay | 1 |
+| `backend/app/integrations/chat.py` | `purpose` for each request; time failures as well; separate breaker per purpose | 1 |
+| `backend/llm.py` | Pass `purpose`; give translation its own `ChatClient` and breaker | 1, 4 |
+| `backend/app/websocket/call.py` | Timing points, line ids, translation hooks, reply waiting time | 1, 4 |
+| `backend/app/websocket/handler.py` | Abnormal-close counter, `hello.translation`, dispatch of new messages | 1, 4 |
+| `backend/app/websocket/protocol.py` | `set_translation`, `translate_reply` | 4 |
+| `backend/app/websocket/registry.py` | Gauge of active calls (with speech running) | 1 |
+| `backend/stt.py` | Count reconnections and active sessions. Hand-formatted file: keep its style | 1 |
+| `backend/exotel.py` | Outcome of hang-up requests. Hand-formatted file | 1 |
+| `backend/app/core/config.py` | `TRANSLATION_ENABLED`, `TRANSLATION_TIMEOUT`, `TRANSLATION_TARGETS`, `METRICS_RETENTION_DAYS` | 2, 4 |
+| `backend/app/context.py`, `app/main.py` | Telemetry store, translator, new routes, rollup and pruning tasks | 1, 2, 4 |
+| `backend/app/api/system.py` | `/api/config` says whether translation is available | 4 |
+| `backend/app/api/schemas.py` | Response models for the metrics API | 2 |
+| `backend/app/db/models.py` | `MetricMinute` table (phase 2). Optional translation columns on `Message` (phase 6) | 2, 6 |
+| `backend/tests/platform/base.py` | Fake translator; telemetry reset between tests | 1, 4 |
+| `web/src/types.ts` | New message types, `id` on `transcript`, `translation` on `Line` | 4 |
+| `web/src/call/useCall.ts`, `call/Transcript.tsx`, `App.tsx` | Show translations; preview a translated reply before it is spoken | 5 |
+| `web/src/router.ts`, `Root.tsx`, `components/TopBar.tsx` | `#/engineering`, shown to administrators only | 3 |
+| `web/src/api.ts` | Metrics requests | 3 |
+| `web/src/pages/Settings.tsx` | Translation on/off and target language | 5 |
+| `web/src/i18n/*.ts` | New strings in four languages | 3, 5 |
+| `web/src/styles/pages.css`, `call.css` | Dashboard and translated-line styles | 3, 5 |
+| Docs | `API.md`, `WEBSOCKET.md`, `ARCHITECTURE.md`, `SECURITY.md`, `DEPLOYMENT.md`, `TESTING.md`, `FRONTEND.md`, `DECISIONS.md` (D-019, D-020), `README.md`, `LLM-NOTES.md` | Each phase |
+
+## 3. New files
+
+| File | Purpose |
+|---|---|
+| `backend/app/core/telemetry.py` | In-process store: per-minute counts and latency buckets, thread-safe, bounded label values |
+| `backend/app/services/telemetry.py` | Writes minute rollups to the database, reads windows, deletes old rows |
+| `backend/app/api/engineering.py` | `GET /api/admin/metrics/...` |
+| `backend/migrations/versions/0002_metric_minutes.py` | Rollup table |
+| `backend/app/integrations/translation.py` | `Translator` protocol, model-based translator, checks on its output |
+| `backend/app/websocket/translation.py` | Per-call queue: cache, concurrency limit, cancellation, messages |
+| `backend/harness/chrf.py`, `harness/translation_eval.py` | Offline evaluation (chrF, character n-gram F-score), no new dependency |
+| `backend/harness/data/translation/<src>-<tgt>.jsonl` | Reference translations. **Must be written or checked by native speakers** |
+| `backend/tests/test_telemetry.py`, `test_translation.py`, `test_chrf.py`; `tests/platform/test_engineering_api.py`, `test_translation_ws.py` | Tests |
+| `web/src/pages/Engineering.tsx`, `components/ui/Chart.tsx` | Dashboard page; small SVG line and bar charts, no library |
+| `web/src/test/engineering.test.tsx`, `translation.test.tsx` | Tests |
+
+---
+
+## 4. Metrics: definitions and schema
+
+### Rules
+
+- Times use `time.monotonic()` inside the server. No clock from the browser or a
+  provider is mixed with server time.
+- Labels come from fixed lists in code. Any other value becomes `other`. Never a
+  user, conversation, phone number, text, URL or error message.
+- A latency is recorded only for requests that produced a result, unless the name
+  says otherwise. Cached results are counted, not timed.
+- A percentile is shown only when the window has at least 20 values. Otherwise the
+  dashboard shows the count and "not enough data".
+
+### Definitions
+
+| # | Metric | Formula | Collection point |
+|---|---|---|---|
+| M1 | STT latency (provider-reported) | Prisma's `latency` field per final transcript, in ms. **Its exact meaning is not documented by Gnani**, so it is labelled "as reported" | `Call.on_transcript` (exists as `stt_latency_seconds`) |
+| M2 | Speech segment length | `audio_duration_ms` per transcript. Context only, not a latency | `Call.on_transcript` |
+| M3 | Translation latency | `t(result ready) − t(translation started)`, uncached, by outcome | `websocket/translation.py` |
+| M4 | LLM latency | Duration of `ChatClient.ask`, retries included, by `purpose` ∈ {suggest, summary, translate} and outcome ∈ {ok, failed} | `chat.py` |
+| M5 | TTS time to first audio | `t(first audio chunk ready) − t(synthesis started)`, uncached | `tts.py` (exists as `tts_first_audio_seconds`) |
+| M6 | Reply waiting time | `t(synthesis started) − t(reply message received)`. Time spent behind an earlier reply | `Call.queue_reply` → `Call._reply` |
+| M7 | Reply response latency (end to end, system only) | `t(first audio sent to page, phone or speaker) − t(reply received)` = M6 + M5 + sending | `Call._reply`, `_speak_to_page`, `Carrier.speak` |
+| M8 | Suggestion latency | `t(suggest sent) − t(transcript sent)` | `Call._suggest` |
+| M9 | Translation display latency | `t(translation sent) − t(transcript sent)` = queue time + M3 | `websocket/translation.py` |
+| M10 | Provider outcome rate | `failed / (ok + failed + timeout)` per provider and window. `skipped` (circuit open) and `cached` are shown separately | All providers |
+| M11 | WebSocket failures | Refused before opening (401, 403, 429 on `/ws`), closed by the server per reason, closed abnormally (code 1006 or none) | Middleware, `handler.py` |
+| M12 | Speech connection health | Connection attempts by outcome, reconnections, give-ups | `stt.py` |
+| M13 | Request counts | HTTP by route template and status class; WebSocket messages by type; transcripts; replies | Middleware, `handler.py`, `call.py` |
+| M14 | Concurrent sessions | Gauges: open pages, calls with speech running, phone calls. Per minute: last value and maximum | `registry.py`, `stt.py` |
+| M15 | Translation quality | **Offline only**: chrF against reference translations (section 5.7) | `harness/translation_eval.py` |
+| M16 | Translation output checks | Share of outputs that are empty, in the wrong script, unchanged from the source, or of extreme length ratio. **These are warning signs, not accuracy** | `integrations/translation.py` |
+
+Two things are deliberately **not** measured:
+
+- **Caller stops speaking → text on screen.** The server does not know when speech
+  ended; Prisma waits for 350 ms of silence (450 ms on phone audio) before it ends
+  a segment. The dashboard shows M1 and states this.
+- **Time the user takes to choose a reply.** It measures a person, not the system.
+
+**No accuracy figure** for transcription or translation is shown without an
+evaluation set with reference labels. The existing `harness/` measures word error
+rate on synthetic Hindi and Bengali clips; that result may be shown only with its
+own caveats (synthetic speech, eight clips).
+
+### Storage
+
+1. **In memory** (`app/core/telemetry.py`): one record per minute per series, kept
+   for 24 hours. Each record holds count, sum, maximum and counts in fixed latency
+   buckets. Bucket bounds grow by a factor of 1.25 from 10 ms to 60 s, so a
+   percentile read from them is within 25% of the true value; the dashboard says
+   so. Thread-safe, because provider calls finish in worker threads.
+2. **Database**: once a minute, finished minutes are written to `metric_minutes`.
+   Rows older than `METRICS_RETENTION_DAYS` (proposed default 14) are deleted daily.
+   A restart loses at most the current minute.
+3. **Prometheus** stays as it is, for operators who run their own monitoring.
+
+```text
+metric_minutes
+  minute      timestamptz   start of the minute, UTC         ┐
+  metric      varchar(32)   e.g. llm_latency                  │ primary key
+  dim_a       varchar(24)   e.g. provider or purpose, or ""   │
+  dim_b       varchar(24)   e.g. outcome, or ""               ┘
+  count       integer
+  sum_ms      bigint        null for counters
+  max_ms      integer       null for counters
+  buckets     json          latency bucket counts, null for counters
+```
+
+No user id, conversation id, language of a particular user, or text. Language is
+not stored as a dimension at minute level (section 8).
+
+---
+
+## 5. Translation pipeline
+
+### 5.1 What gets translated
+
+1. **The other person's words → the user's reading language.** The original line
+   always stays on screen; the translation appears below it, marked as machine
+   translation.
+2. **The user's typed reply → the other person's language**, only on request. The
+   result is shown for checking and editing, and is spoken only when the user
+   presses Speak. Nothing is ever spoken without that tap.
+
+Suggested replies are already written in the caller's language. Showing their
+meaning in the user's language is a possible later step (section 11).
+
+### 5.2 Languages
+
+- **Targets:** start with the four interface languages (en, hi, bn, mr), set by
+  `TRANSLATION_TARGETS`.
+- **Sources:** what Prisma detects. A pair is enabled only after it passes the
+  offline evaluation (5.7). Until then it is available only as a marked
+  "experimental" option, if at all.
+- **Same language:** when source and target share a base code (`hi-IN` and `hi`),
+  nothing is sent.
+- **Unknown or doubtful source:** the model is told the detected language as a
+  hint, and instructed to translate from whatever language the text is actually in.
+  This covers the Bengali/Marathi confusion.
+
+### 5.3 Provider
+
+| Option | Assessment |
+|---|---|
+| **Existing language model (recommended to start)** | No new supplier and no new key. The same provider already receives every caller line for suggestions. Unknown quality per language until measured. Each line costs one more request |
+| Gnani | The repository records no Gnani translation service. Usable only if Gnani confirms one exists |
+| A dedicated translation service (cloud or self-hosted) | Possibly better for Indian languages. Adds a supplier, a key and a data flow. Needs your approval |
+
+The design hides the provider behind a `Translator` protocol, so it can be changed
+later without touching the call.
+
+### 5.4 Flow for a caller line
+
+```text
+Prisma ─ transcript ─► Call.on_transcript
+                         ├─ send {transcript, id, text, lang}       (unchanged timing)
+                         ├─ suggestions, as today
+                         └─ LineTranslator.submit(id, text, lang)    if translation is on
+                              ├─ same language → nothing
+                              ├─ in this call's cache → send at once
+                              ├─ queue full → send {translation, id, status: "skipped"}
+                              └─ worker (2 per call, 16 per process)
+                                   └─ model, own breaker, TRANSLATION_TIMEOUT
+                                        ├─ passes checks → send {translation, id, status: "ok"}
+                                        └─ failure       → send {translation, id, status: "failed"}
+```
+
+- **The transcript is never delayed** by translation.
+- **Line ids** are a counter per `Call` that never resets, so a late result from an
+  earlier call cannot attach to a new line. Pending work is cancelled by `new_call`,
+  `end_call` and `close`.
+- **No duplicates:** a cache per call, keyed by normalised text, source base and
+  target base (256 entries). There is no cache shared between users. A page that
+  reconnects starts a new server conversation and does not ask again for old lines.
+- **Order:** every result names its line, so results may arrive in any order.
+- **Failure:** the original stays and the page shows "Translation unavailable". The
+  model is not asked again automatically; the user can tap "Translate" on that line.
+- **Output checks** before sending: not empty, at most 3× the source length, in the
+  target's script, and not identical to the source. A failed check counts as
+  `failed` with a fixed reason.
+- **Phone calls** go through `Call.on_transcript`, so they work the same way.
+
+### 5.5 Flow for a reply
+
+`translate_reply {id, text}` → model → `reply_translation {id, text, target_lang}`.
+The page puts the result in the reply box with "Will be spoken in Hindi", for
+editing. The user presses Speak, which sends the existing `reply` message. The
+speaking path does not change.
+
+### 5.6 Timeouts and capacity
+
+`asyncio.wait_for` around `asyncio.to_thread` stops waiting, **not the thread**.
+The thread runs until the HTTP timeout. Translation therefore gets its own limits
+(proposed: 5 s, at most 16 at once in the process), so it cannot use up the 64
+shared provider threads that speech synthesis also needs. The load test is extended
+to show the effect (section 9).
+
+### 5.7 Evaluating quality
+
+- Reference set: per language pair, at least 100 sentences of the kind this app
+  meets (appointments, deliveries, offices), with a translation written or checked
+  by a native speaker.
+- `harness/translation_eval.py` translates each sentence with the configured
+  provider and reports chrF, plus the output checks of M16. It is run by hand
+  because it uses credits, and its results are stored as a report file.
+- The dashboard shows the latest report, with the date, set size and pairs covered.
+  It says "no evaluation" for any pair without one.
+
+### 5.8 History
+
+Phase 4 saves nothing new. If wanted later (phase 6), `messages` gets a nullable
+`translation` and `translation_lang`, filled only when history is on, and deleted
+with the conversation like everything else.
+
+---
+
+## 6. HTTP API
+
+All new routes are administrator-only (`require_user(request, Role.ADMIN)`), return
+aggregates only, and answer `404 accounts_disabled` when sign-in is off.
+
+| Method and path | Query | Answer |
+|---|---|---|
+| `GET /api/admin/metrics/summary` | `window` ∈ {15m, 1h, 24h, 7d} | For each latency: count, p50, p95, max. For each provider: ok, failed, timeout, skipped, cached and failure rate. Current and peak sessions. Socket failures by reason |
+| `GET /api/admin/metrics/series` | `metric` (fixed list), `window`, `step` ∈ {1m, 5m, 1h} | `[{t, count, p50, p95}]` or `[{t, value}]` |
+| `GET /api/admin/metrics/evaluations` | — | Latest offline reports: date, provider, pair, set size, chrF |
+| `GET /api/config` (existing) | — | Adds `"translation": {"available": bool, "targets": [...]}` |
+
+Example:
+
+```json
+{
+  "window": "1h",
+  "generated_at": "2026-12-21T10:00:00Z",
+  "latency_ms": {
+    "stt_reported": {"count": 412, "p50": 180, "p95": 420, "max": 910},
+    "translation":  {"count": 398, "p50": 1900, "p95": 3600, "max": 5000}
+  },
+  "providers": {
+    "llm.translate": {"ok": 390, "failed": 6, "timeout": 2, "skipped": 0, "failure_rate": 0.02}
+  },
+  "sessions": {"pages_now": 3, "pages_peak": 7, "phone_calls_now": 0},
+  "precision": "percentiles are within 25% of the true value"
+}
+```
+
+## 7. WebSocket messages
+
+All changes are additive. Old pages ignore the new server messages, and the server
+already ignores client message types it does not know.
+
+| Direction | Message | Fields |
+|---|---|---|
+| server | `hello` (existing) | Adds `translation: {available, enabled, target}` |
+| server | `transcript` (existing) | Adds `id: int` |
+| client | `set_translation` | `enabled: bool`, `target: "en"｜"hi"｜"bn"｜"mr"` (checked against `TRANSLATION_TARGETS`) |
+| server | `translation_state` | `enabled`, `target`: the setting as accepted |
+| server | `translation` | `line_id`, `status: "ok"｜"failed"｜"skipped"`, and when ok: `text`, `source_lang`, `target_lang`, `cached`. When not ok: `reason` ∈ {timeout, provider, check, busy, unavailable} |
+| client | `translate_line` | `line_id`: try one line again |
+| client | `translate_reply` | `id` (≤ 64 characters), `text` (≤ 500) |
+| server | `reply_translation` | `id`, `status`, `text`, `source_lang`, `target_lang` |
+
+The same per-connection limit as today (10 control messages a second) applies, and
+`translate_reply` also counts against the translation queue.
+
+---
+
+## 8. Security and privacy
+
+| Concern | Measure |
+|---|---|
+| Who sees metrics | Administrators only. Aggregates only; no route returns a transcript, user or conversation |
+| No cross-user exposure | Translations travel only on the socket of the call they belong to. No cache shared between users. The existing history isolation is unchanged |
+| Logs | New events log a fixed reason and a duration: never text, a translation, a prompt, a language pair with a user id, or a provider's response body. Tests check this, as the existing redaction tests do |
+| Data sent to the model provider | Already: every caller line (suggestions) and the transcript (summary). New: typed replies, when the user asks for a translation. Translation is off by default and documented in `SECURITY.md` |
+| Identifying people from metrics | With few users, "Bengali at 10:31" could point to one person. Language is therefore not a dimension in stored minutes. Language pairs appear only in offline evaluation reports |
+| High-cardinality labels | Fixed value lists in code, `other` for anything else, and a test that fails if a label value is not on the list |
+| Retention | `METRICS_RETENTION_DAYS`; daily deletion; in-memory data kept 24 hours |
+| Provider failures | Each purpose has its own breaker, so failing translations cannot switch off suggestions. Errors reach the page as fixed codes |
+| User control | Translation never sends anything to the other person on its own. A translated reply is spoken only after the user presses Speak |
+| Wrong translations | Marked as machine translation, original always visible, detected language shown |
+
+---
+
+## 9. Test plan
+
+**Must keep passing:** all 347 backend tests, all 47 frontend tests, lint, types,
+build, documentation checks, and the PostgreSQL platform tests.
+
+| Area | New tests |
+|---|---|
+| Telemetry | Minute rollover; percentile from buckets against known values; labels outside the list become `other`; thread safety (recording from many threads); 24-hour limit |
+| Persistence | Minutes written once; rows deleted after retention; works on SQLite and PostgreSQL; migration matches the model |
+| Metrics API | 401 signed out, 403 for `user` and `operator`, 200 for `admin`; no user id, email or text anywhere in any answer; window validation |
+| Timing points | With fake providers and a fake clock: M6, M7, M8, M9 equal the injected delays; failures counted, cache hits not timed |
+| Translator (fake provider) | Output checks; timeout; breaker opens after failures and does not affect suggestions; prompt asks to translate, not to answer |
+| WebSocket translation | `transcript` arrives before `translation`; same language sends nothing; cache prevents a second request; results after `new_call` are dropped; queue overflow gives `skipped`; failure keeps the line; `set_translation` with an invalid target is refused; phone call path |
+| Reply translation | Result is never spoken by itself; only a following `reply` is spoken |
+| Logs | Translation failures and successes log no text (captured log records) |
+| Evaluation | chrF against published examples; the report contains no credentials |
+| Frontend | Admin sees the dashboard link and others do not; direct `#/engineering` as a user shows "not available"; loading, empty, "not enough data" and error states; charts have text alternatives; translated line below the original with `lang` attributes; failure message and retry; reply preview needs a second tap; settings saved; four languages |
+| Load | `loadtest/run.py --translate`: 25 and 50 calls with a slow fake translator. Pass if audio pace stays ≥ 99% and speech replies are not delayed by translation |
+| Browser | Dashboard and translated lines at 320–1366 px, axe-core, keyboard |
+
+---
+
+## 10. Phases
+
+Each phase ends with every test suite passing and the docs updated. Translation
+stays off by default until phase 6.
+
+| Phase | Work | Changes schema? | Visible to users? |
+|---|---|---|---|
+| **1 Instrumentation** | `telemetry.py`; M4, M6–M8, M10–M14; separate breakers; new Prometheus series | No | No |
+| **2 Metrics API and storage** | `metric_minutes` migration, rollup and retention tasks, admin endpoints | Yes, one new table | No |
+| **3 Engineering dashboard** | `#/engineering` page: latency, providers, sessions, socket failures; SVG charts | No | Administrators |
+| **4 Translation backend** | Provider protocol, model translator, per-call queue, messages, M3, M9, M16 | No | No (off by default) |
+| **5 Translation interface** | Settings, translated lines, retry, reply preview | No | Yes, when enabled |
+| **6 Evaluation** | chrF harness, reference sets, report on the dashboard; optional saved translations | Optional | Administrators |
+| **7 Load and release check** | Load test with translation, browser checks, docs, D-019 and D-020 | No | — |
+
+Instrumentation comes first so that translation latency and failures are measured
+from the first day the feature exists.
+
+---
+
+## 11. Risks, breaking changes and open questions
+
+### Architecture risks
+
+1. **Thread pool.** Translation adds blocking requests to a pool that speech
+   synthesis also uses. Section 5.6 caps it; the load test must confirm it.
+2. **Cost.** Translating every line roughly doubles the number of model requests.
+3. **Quality is unknown.** `deepseek-v4.1-flash` has not been tested as a
+   translator for any pair. It may answer the line instead of translating it, or
+   add details. Prompt rules, output checks, and evaluation before enabling a pair
+   reduce this but do not remove it.
+4. **Wrong source language.** Detection confuses close languages. The translation
+   is then wrong, or right for the wrong reason. Showing the detected language helps
+   the user notice.
+5. **Gender and politeness** in Hindi and Marathi replies (already seen in
+   suggestions). The reply preview leaves the user to correct it.
+6. **One process.** Metrics in memory are lost on restart (at most one minute once
+   stored), and several processes would each count separately.
+7. **Small user numbers** make even aggregates somewhat identifying (section 8).
+8. **Hand-formatted modules** (`stt.py`, `tts.py`, `exotel.py`) are excluded from
+   the formatter; edits must follow their style.
+
+### Possible breaking changes
+
+| Change | Effect | Mitigation |
+|---|---|---|
+| Changing labels of existing Prometheus series | Breaks existing scrapes and alerts | Add new series; keep old names and labels |
+| New migration | `alembic upgrade head` must run on deployment | Documented in `DEPLOYMENT.md`; tested on both databases |
+| New settings | `tests/test_docs.py` fails if not documented | Document them in the same phase |
+| `transcript.id`, `hello.translation` | None: additive | Tests for old-page behaviour |
+| Splitting the LLM breaker | A failing provider now opens two breakers separately | Intended; tested |
+
+### Missing information (decisions for you)
+
+1. **Translation direction and target.** Translate the other person's words into
+   the interface language, or into a separate "reading language" setting? Should
+   typed replies be translated too (section 5.5)?
+2. **Who sees the dashboard.** Administrators only (proposed), or operators too?
+3. **Metrics storage.** Database rollups with 14-day retention (proposed), or in
+   memory only?
+4. **Provider.** Is the existing model acceptable for translation, considering cost
+   and the provider's terms for this data? Is another supplier acceptable if
+   evaluation shows poor quality?
+5. **Languages.** The exact list Prisma v3.0 detects and Timbre v3.0 speaks needs
+   confirming from Gnani's documentation or a live check, which uses credits.
+6. **Reference translations.** Who can write or check them, for which pairs?
+7. **Saving translations** in history (phase 6): wanted or not?
+8. **Glosses for suggested replies** (their meaning in the user's language): wanted?
+
+### Recommended order
+
+1 → 2 → 3 (dashboard working with existing providers), then 4 → 5 (translation,
+already measured), then 6 (evaluation before any pair is called supported), then
+7. Phases 1 and 4 can be built in parallel if needed, since they touch different
+parts of `call.py` only lightly.
