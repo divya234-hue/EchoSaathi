@@ -24,6 +24,7 @@ EchoSaathi turns the other person's speech into large on-screen text, suggests a
 - [Environment variables](#environment-variables)
 - [API and WebSocket reference](#api-and-websocket-reference)
 - [Testing](#testing)
+- [Translation evaluation](#translation-evaluation)
 - [Speech recognition benchmark](#speech-recognition-benchmark)
 - [Security considerations](#security-considerations)
 - [Current limitations](#current-limitations)
@@ -453,10 +454,14 @@ bun run build
 
 | Suite | Result |
 |---|---|
-| Backend | 555 tests: 551 passed, 4 skipped (the live API test and three PostgreSQL-only tests); 93% of statements covered, excluding manual tools. On SQLite. The platform suite (263 tests) also passed on PostgreSQL 17.12, with none skipped |
-| Frontend | 82 tests passed |
+| Backend | 646 tests: 642 passed, 4 skipped (the live API test and three PostgreSQL-only tests); 93% of statements covered, excluding manual tools. On SQLite. The platform suite (263 tests) passed on PostgreSQL 17.12 in phase 4, with none skipped; phase 6 changed no platform code |
+| Frontend | 98 tests passed |
 
 A load test with 50 simultaneous simulated calls on one development machine had no errors. It excludes real provider delays. Methods, figures and what was **not** tested, including real provider and phone calls since the latest changes, are in [docs/TESTING.md](docs/TESTING.md).
+
+## Translation evaluation
+
+[`backend/harness/translation_eval.py`](backend/harness/translation_eval.py) scores Hindi↔English translations offline with chrF, BLEU and checks for lost numbers and names, wrong script, copied or empty output and odd length. The set has 105 sentences per direction (version 0.2.0). **Its reference translations were drafted with an AI assistant and have not been reviewed by native speakers**, so no quality result exists yet: only the control runs (the references themselves score 100; untranslated output is flagged on every line) and a synthetic load benchmark have been run. [`translation_review.py`](backend/harness/translation_review.py) imports native speakers' reviews; the review status is computed from those records, never set by hand. Instructions for reviewers: [REVIEWING.md](backend/harness/data/translation/REVIEWING.md). Evaluating the real provider uses credits and needs `--allow-live`; it has not been run. Details: [docs/TESTING.md](docs/TESTING.md#translation-evaluation).
 
 ## Speech recognition benchmark
 
@@ -501,7 +506,7 @@ uv run python -m harness.cli
 - **Cloned voice** works for Hindi replies only and is not used on phone calls.
 - **Device coverage.** Not tested on a physical phone, in Safari or Firefox, or with a screen reader.
 - **Translations** of the newer Hindi, Bengali and Marathi screens need review by native speakers.
-- **Transcript translation is backend only and unreviewed.** Hindi↔English, off by default, with no screen to turn it on yet. Its quality has not been checked by native speakers or against reference translations, it has not been tried against the real model provider, and the provider's data-handling terms have not been verified.
+- **Transcript translation is unreviewed.** Hindi↔English, off on the server by default; when an operator turns it on, each user can switch it on in **Call options** and sees the translation under the original words. Its quality has not been checked by native speakers or measured against reviewed reference translations (the offline evaluation exists but its references are unreviewed), it has not been tried against the real model provider, and the provider's data-handling terms have not been verified.
 
 ## Further documentation
 

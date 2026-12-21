@@ -3,12 +3,14 @@ import { api, type ConversationDetail } from "../api";
 import { Page } from "../components/Page";
 import { ConfirmDialog } from "../components/ui/Dialog";
 import { Icon } from "../components/ui/Icon";
+import { useLanguageName } from "../call/TranslationControls";
 import { useI18n } from "../i18n";
 import { Failure, Loading, TalkFacts } from "./parts";
 
 /** One saved conversation, to read or delete. */
 export function ConversationPage({ id }: { id: string }) {
   const { m } = useI18n();
+  const languageName = useLanguageName();
   const [talk, setTalk] = useState<ConversationDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [asking, setAsking] = useState(false);
@@ -60,10 +62,23 @@ export function ConversationPage({ id }: { id: string }) {
                   {line.speaker === "me" ? m.history.me : m.history.caller}
                 </span>
                 <div className={`bubble bubble-${line.speaker}`}>
+                  {line.translation && (
+                    <span className="bubble-label">{m.translation.original}</span>
+                  )}
                   <p className="bubble-text" lang={line.lang ?? undefined}>
                     {line.text}
                   </p>
                 </div>
+                {line.translation && (
+                  <div className="translation">
+                    <span className="bubble-label">
+                      {m.translation.label(languageName(line.translation_lang) ?? "")}
+                    </span>
+                    <p className="translation-text" lang={line.translation_lang ?? undefined}>
+                      {line.translation}
+                    </p>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

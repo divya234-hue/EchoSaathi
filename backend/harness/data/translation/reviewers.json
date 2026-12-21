@@ -1,0 +1,18 @@
+{
+  "about": "People who have agreed to review the references. Edited by hand by a maintainer only, never by a tool. Use a pseudonym for `id` (for example hi-native-01), not a name or email; keep any contact details outside the repository. See REVIEWING.md.",
+  "schema": {
+    "id": "pseudonym, 3-32 lowercase letters, digits or '-'",
+    "languages": {
+      "native": [
+        "hi"
+      ],
+      "fluent": [
+        "en"
+      ]
+    },
+    "qualification": "how they know the languages, in their own words (for example: native Hindi speaker, works as a translator)",
+    "added_on": "YYYY-MM-DD",
+    "attested": "true only when the person has confirmed they will review themselves, without machine translation"
+  },
+  "reviewers": []
+}

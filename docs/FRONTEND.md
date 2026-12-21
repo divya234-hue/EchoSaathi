@@ -181,6 +181,47 @@ the navigation marks it as live.
 **Pause** turns off this page's audio track, so no speech is captured. The connection
 stays open and the server receives silence.
 
+### Translation of the other person's words (phase 5)
+
+Shown only when the server's `hello` says translation is available
+(`TRANSLATION_ENABLED=1` with a model key). Then **Call options** has a switch,
+**Translate what they say**, with the warning that machine translation can be wrong.
+It is off until the user turns it on. Once the server confirms, a choice of
+**English** or **हिंदी** appears, and the call bar shows "Translating into …". The
+page offers only these two, whatever else a server lists.
+
+| Situation | What the user sees |
+|---|---|
+| Switch or language changed, server not yet answered | "Waiting for the server…" in the options; the switch shows the server's state, not the tap |
+| A caller line while translation is on | The line, marked **Original**, then "Translating…" below it |
+| Translated | **Translation (English)** below the original, in its own block with the target `lang`. The original is never replaced |
+| Line already in the chosen language | Nothing extra |
+| Too many lines at once | "Not translated: too many lines at once" |
+| Provider slow, failing or paused | "Translation not available for this line" (no reason shown) |
+| Caller's language not translatable | "This language can't be translated yet" |
+| Too long, empty or translation switched off on the server | "Not translated" |
+| Server refuses the switch | A notice that translation is not available; the switch goes back off; the call goes on |
+
+**How results are matched.** Each transcript carries the server's `id`, kept with
+the line together with the connection it arrived on. A result attaches only to the
+line with that id on the current connection, and only if it is in the language
+asked for that line. So a late result for an old language, an earlier call or an
+earlier connection is dropped. Changing the language or turning translation off
+removes "Translating…" from waiting lines, because the server cancels them too.
+
+**Reconnecting.** The server forgets the choice with the connection. After each
+`hello` the page asks once more if the user had it on, and lines still waiting are
+marked "Translation not available for this line". A choice the server refused is
+not asked for again.
+
+**Screen readers.** The transcript is a `log`, so each translation or note is
+announced once, when it is added. "Translating…" is hidden from screen readers so
+lines are not announced twice.
+
+**Privacy.** The page stores only the chosen language (`divya.translationTarget`),
+never text, and writes nothing said to the console. Saved conversations show a
+translation only if the server kept one, which it does only with history on.
+
 ## 5. Accessibility results
 
 Checked on 20 December 2026 in Microsoft Edge, against WCAG 2.2 A and AA rules and
@@ -200,9 +241,27 @@ All audit findings (F1–F5, A1–A11, L1–L7, C1–C4) are addressed.
 **This is not a WCAG conformance claim.** Automated checks find only part of the
 problems, and no screen reader or person who depends on one has tried the app.
 
+### Phase 5 browser check (21 December 2026)
+
+Microsoft Edge, built app, the server replaced by a script (HTTP answers and the
+WebSocket); axe-core, WCAG 2.2 A and AA rules, on the whole document.
+
+| Check | Result |
+|---|---|
+| Call options open with translation on, and the transcript with a translated line and a failed one: 1280 px, 390 px, 320 px, the light theme at 390 px, reduced motion at 390 px | 10 scans, no violations |
+| Sideways scrolling | None at any width |
+| Options panel inside the screen; status label not cut off | Yes at every width, after a fix: at 390 px and below the "Translating into …" badge first squeezed the status and pushed the options panel off the left edge. It now takes its own row on screens up to 640 px |
+| Keyboard | Switch turned on with Space; focus ring 3 px solid; language changed with the arrow keys (in the unit tests) |
+| Reduced motion | The spinner's animation is cut to 0.01 ms |
+| Browser console | No line containing the transcript or its translation |
+
+Not checked: a screen reader, Windows high contrast with this feature, other
+languages of the interface in the browser, physical phones.
+
 ## 6. Tests and what is missing
 
-`web/src/test/` has 82 tests: run `bun run test`. They cover sign-in errors, reply
+`web/src/test/` has 98 tests: run `bun run test`. `translation.test.tsx` (16) covers
+the translation controls and lines described above. They cover sign-in errors, reply
 states, pausing, reconnection, following the transcript, the summary, navigation,
 dialogs, filters, paging and the engineering metrics page. Layout, contrast and focus rings need a real browser and
 were checked with temporary scripts that are not in the repository.
@@ -214,5 +273,8 @@ Still missing:
   prepared, and continuing the same server conversation after a reconnection.
 - **Not tested:** physical phones, Safari, Firefox, screen readers, and real speech or
   phone providers.
-- **Needs review:** the new Hindi, Bengali and Marathi wording, by native speakers.
+- **Needs review:** the new Hindi, Bengali and Marathi wording, by native speakers,
+  including the translation controls added in phase 5.
+- **Translation:** no way to ask again for one line that failed (the server has no
+  such message yet), and replies are not translated.
 - Most older pictures in `docs/screenshots/` show the previous interface.

@@ -183,8 +183,8 @@ because dashboard searches appear there.
 
 With `TRANSLATION_ENABLED=1` and `LLM_API_KEY` set, a page can ask for the caller's
 transcripts to be translated between Hindi and English. The server sends nothing
-until a page asks, and pages released so far never ask: there is no translation
-screen yet. Replies the user sends are never translated.
+until a user turns it on in the call's options (phase 5); the switch appears only
+when translation is available. Replies the user sends are never translated.
 
 **Before turning it on:**
 
@@ -197,7 +197,16 @@ screen yet. Replies the user sends are never translated.
   speakers or measured against reference translations. Outputs are checked
   automatically: not empty, not too long, in the right script, not a copy of the
   line, and every number kept. Those checks catch obvious failures, not wrong
-  meanings.
+  meanings. An offline evaluation exists (`backend/harness/translation_eval.py`,
+  see `docs/TESTING.md`, "Translation evaluation"), but its reference translations
+  are AI-drafted and **unreviewed**, and it has **not** been run against the
+  provider. It gives no quality result to rely on yet.
+- **Before relying on it,** in this order: have two native speakers per direction
+  review the references (`backend/harness/data/translation/REVIEWING.md`) and import
+  their reviews with `harness.translation_review import`; then, with the provider
+  owner's approval because it uses credits, run
+  `uv run python -m harness.translation_eval --system provider --allow-live` (210
+  requests) and keep the report. The quality gates only say pass or fail after both.
 - **Languages.** Only `en` and `hi` can be configured. Bengali, Marathi and the
   other recognised languages are refused until native speakers have reviewed
   their translations.
@@ -211,7 +220,12 @@ transcripts or translations, only a fixed failure reason.
 **Limits and failures.** A translation that is slow, fails, meets an open circuit
 breaker (five failures in a row pause translation for 30 seconds, separately from
 suggestions and summaries), or finds every slot busy is reported to the page as
-`failed` or `skipped`. The call continues either way.
+`failed` or `skipped`. The call continues either way. A synthetic benchmark
+(`uv run python -m harness.translation_bench`, stand-in translator, no provider)
+showed that with the default 4 slots, requests beyond them are refused as `busy` in
+under 1 ms instead of queuing, and that capacity is about `slots ÷ provider
+latency` (4 ÷ 0.3 s ≈ 13 translations a second on that machine). Real provider
+latency has not been measured.
 
 **Migration.** Revision `0003` adds two empty columns to `messages`
 (`translation`, `translation_lang`) and changes nothing else. It can be undone with

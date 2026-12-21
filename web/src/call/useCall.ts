@@ -2,7 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale } from "../i18n/locales";
 import type { Messages } from "../i18n/types";
 import { Talk, TalkError, type TalkFailure } from "../talk";
-import type { CallMode, ClientMsg, Line, ServerMsg, Summary } from "../types";
+import type {
+  CallMode,
+  ClientMsg,
+  Line,
+  LineTranslation,
+  ServerMsg,
+  Summary,
+  TranslationReason,
+} from "../types";
 import { useSocket } from "../ws";
 
 /** How long to wait for the summary before saying it did not arrive. */
@@ -19,7 +27,35 @@ export type CallNotice = keyof Messages["notices"];
 const ERROR_NOTICES: Record<string, CallNotice> = {
   too_many_replies: "replyBusy",
   no_cloned_voice: "noClone",
+  translation_unavailable: "translationOff",
+  unsupported_language: "translationOff",
 };
+
+/**
+ * Languages this page will offer for translation, whatever a server lists: each
+ * one needs reviewed copy here first. The server decides which are switched on.
+ */
+export const TRANSLATION_LANGUAGES = ["en", "hi"] as const;
+const TARGET_KEY = "divya.translationTarget";
+
+function savedTarget(): string | null {
+  try {
+    return window.localStorage.getItem(TARGET_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** What the server said about a line → what the page shows. Reasons stay internal. */
+function translationState(
+  status: "ok" | "failed" | "skipped",
+  reason: TranslationReason | null,
+): LineTranslation["state"] {
+  if (status === "ok") return "translated";
+  if (reason === "busy") return "busy";
+  if (reason === "unsupported") return "unsupported";
+  return status === "failed" ? "failed" : "skipped";
+}
 
 const newReplyId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -57,6 +93,14 @@ export function useCall(getTicket: (() => Promise<string>) | null, locale: Local
     null,
   );
   const [greeted, setGreeted] = useState(false);
+  /** Translation as the server reports it: offered at all, which languages, what is on. */
+  const [translationLanguages, setTranslationLanguages] = useState<string[]>([]);
+  const [translation, setTranslationState] = useState<{ enabled: boolean; target: string | null }>(
+    { enabled: false, target: null },
+  );
+  /** A change was sent and the server has not answered yet. */
+  const [translationPending, setTranslationPending] = useState(false);
+  const [translationTarget, setTranslationTarget] = useState<string | null>(savedTarget);
 
   const talk = useRef<Talk | null>(null);
   /** Rises whenever the microphone is released, so a slow start can notice. */
@@ -67,6 +111,12 @@ export function useCall(getTicket: (() => Promise<string>) | null, locale: Local
   const summaryTimer = useRef<number | null>(null);
   const connectedBefore = useRef(false);
   const lastId = useRef(0);
+  /** Bumped by every `hello`: the server's transcript ids restart with each connection. */
+  const connection = useRef(0);
+  /** What the user chose, applied again after a reconnect (the server forgets it). */
+  const wantTranslation = useRef<{ enabled: boolean; target: string } | null>(null);
+  /** The language the server is translating into now; null while it is off. */
+  const translatingInto = useRef<string | null>(null);
 
   const newLine = useCallback((line: Omit<Line, "id">): Line => {
     lastId.current += 1;
@@ -118,6 +168,32 @@ export function useCall(getTicket: (() => Promise<string>) | null, locale: Local
           setNotice(null);
           setCarrier(null);
           setGreeted(true);
+          connection.current += 1;
+          {
+            // Only languages this page has copy for, and only if the server offers it.
+            const offered = msg.translation?.available ? msg.translation.languages : [];
+            const usable = TRANSLATION_LANGUAGES.filter((code) => offered.includes(code));
+            setTranslationLanguages(usable);
+            translatingInto.current = null;
+            setTranslationState({ enabled: false, target: null });
+            setTranslationPending(false);
+            const wanted = wantTranslation.current;
+            if (wanted?.enabled && usable.includes(wanted.target as (typeof usable)[number])) {
+              // A new connection starts with translation off: ask again, once.
+              if (sendRef.current({ type: "set_translation", enabled: true, target: wanted.target }))
+                setTranslationPending(true);
+            }
+            // Results for lines of the old connection will never come.
+            setLines((prev) =>
+              prev.some((line) => line.translation?.state === "translating")
+                ? prev.map((line) =>
+                    line.translation?.state === "translating"
+                      ? { ...line, translation: { ...line.translation, state: "failed" as const } }
+                      : line,
+                  )
+                : prev,
+            );
+          }
           if (connectedBefore.current) {
             // The server has forgotten the last connection, and so cannot say
             // what happened to replies that were still waiting.
@@ -182,7 +258,48 @@ export function useCall(getTicket: (() => Promise<string>) | null, locale: Local
           callerLang.current = msg.lang;
           const { text, lang, latency_ms } = msg;
           const line = newLine({ who: "caller", text, lang, latency_ms });
+          if (typeof msg.id === "number") {
+            line.serverId = msg.id;
+            line.connection = connection.current;
+            const into = translatingInto.current;
+            if (into) line.translation = { state: "translating", lang: into };
+          }
           setLines((prev) => [...prev, line]);
+          break;
+        }
+        case "translation_state": {
+          const target = msg.enabled ? msg.target : null;
+          translatingInto.current = target;
+          setTranslationState({ enabled: msg.enabled, target });
+          setTranslationPending(false);
+          if (target) setTranslationTarget(target);
+          // The server's word is final: a refusal turns the user's choice off too.
+          if (!msg.enabled && wantTranslation.current) wantTranslation.current.enabled = false;
+          break;
+        }
+        case "translation": {
+          const current = connection.current;
+          setLines((prev) => {
+            const index = prev.findIndex(
+              (line) => line.serverId === msg.line_id && line.connection === current,
+            );
+            if (index < 0) return prev; // a line of an earlier call or connection
+            const line = prev[index];
+            // Asked in another language, or not asked at all: not this line's any more.
+            const asked = line.translation?.lang ?? translatingInto.current;
+            if (!asked || msg.target_lang !== asked) return prev;
+            const state = translationState(msg.status, msg.reason);
+            const next: LineTranslation = {
+              state,
+              lang: asked,
+              ...(state === "translated" && msg.text ? { text: msg.text } : {}),
+              ...(msg.reason === "same_language" ? { same: true } : {}),
+            };
+            if (state === "translated" && !next.text) next.state = "failed";
+            const copy = prev.slice();
+            copy[index] = { ...line, translation: next };
+            return copy;
+          });
           break;
         }
         case "suggest":
@@ -226,6 +343,10 @@ export function useCall(getTicket: (() => Promise<string>) | null, locale: Local
           }
           if (msg.code === "too_many_replies")
             setLines((prev) => mark(prev, prev.map(isWaiting).lastIndexOf(true), "failed"));
+          if (msg.code === "translation_unavailable" || msg.code === "unsupported_language") {
+            setNotice("translationOff");
+            break; // `translation_state` follows with what is really on
+          }
           const known = ERROR_NOTICES[msg.code ?? ""];
           setNotice(known ?? null);
           if (!known) setState("error");
@@ -337,6 +458,40 @@ export function useCall(getTicket: (() => Promise<string>) | null, locale: Local
     setState("idle");
   };
 
+  /** Turn translation on or off, or change its language. The server confirms. */
+  const setTranslation = (enabled: boolean, target: string | null = translationTarget) => {
+    const usable = translationLanguages;
+    const chosen = target && usable.includes(target) ? target : (usable[0] ?? null);
+    if (!chosen) return;
+    if (
+      !translationPending &&
+      translation.enabled === enabled &&
+      (!enabled || translation.target === chosen)
+    )
+      return; // nothing would change: do not ask twice
+    if (!send({ type: "set_translation", enabled, target: chosen })) {
+      setNotice("notSent");
+      return;
+    }
+    wantTranslation.current = { enabled, target: chosen };
+    setTranslationTarget(chosen);
+    try {
+      window.localStorage.setItem(TARGET_KEY, chosen); // the language only, never text
+    } catch {
+      // Private browsing: the choice lasts for this page only.
+    }
+    setTranslationPending(true);
+    // The server cancels work for the old choice; so does the page.
+    translatingInto.current = null;
+    setLines((prev) =>
+      prev.some((line) => line.translation?.state === "translating")
+        ? prev.map((line) =>
+            line.translation?.state === "translating" ? { ...line, translation: undefined } : line,
+          )
+        : prev,
+    );
+  };
+
   return {
     lines,
     state,
@@ -375,6 +530,17 @@ export function useCall(getTicket: (() => Promise<string>) | null, locale: Local
     setClonedVoice: (enabled: boolean) => {
       if (send({ type: "set_cloned_voice", enabled })) setClonedVoice(enabled);
     },
+    /** Empty when the server does not offer translation: then no control is shown. */
+    translationLanguages,
+    translationOn: translation.enabled,
+    /** The language chosen, or about to be; shown in the controls. */
+    translationTarget:
+      translation.target ??
+      (translationTarget && translationLanguages.includes(translationTarget)
+        ? translationTarget
+        : (translationLanguages.find((code) => code === locale) ?? translationLanguages[0] ?? null)),
+    translationPending,
+    setTranslation,
     ended,
     summary,
     summaryMissing,

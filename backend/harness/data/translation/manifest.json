@@ -1,0 +1,57 @@
+{
+  "name": "echosaathi-translation-eval",
+  "version": "0.2.0",
+  "created": "2026-12-21",
+  "files": {
+    "hi-en": "hi-en.jsonl",
+    "en-hi": "en-hi.jsonl"
+  },
+  "review": {
+    "status": "unreviewed",
+    "required_reviewers_per_item": 2,
+    "reviewers_file": "reviewers.json",
+    "files": [],
+    "instructions": "REVIEWING.md",
+    "statement": "The source sentences and reference translations were drafted for this repository with an AI assistant. No qualified native speaker of Hindi or English has reviewed them. `status` is checked against the review records by the harness and cannot be changed by editing this file alone. Scores against these references are not evidence of translation quality, and no quality gate may be passed with them."
+  },
+  "provenance": "Original sentences written for this repository. No real user transcripts, no recordings, no personal data. Names are common given names, family names and public places; dates and numbers are made up or public (a district PIN code).",
+  "licence": "Same terms as this repository, which has no licence file yet (see README).",
+  "categories": [
+    "everyday",
+    "question_answer",
+    "accessibility",
+    "names",
+    "numbers_dates_times",
+    "ambiguous",
+    "code_switching"
+  ],
+  "fields": {
+    "id": "Unique, stable: <pair>-<category>-<n>",
+    "src_lang": "en or hi",
+    "tgt_lang": "en or hi",
+    "category": "One of `categories`",
+    "source": "The line to translate",
+    "reference": "One acceptable translation, not the only one",
+    "entities": "Names and terms that must appear in any translation: a list of groups, each satisfied by any one of its spellings",
+    "note": "Optional: ambiguity or other acceptable readings"
+  },
+  "known_gaps": [
+    "Unreviewed: every reference is an AI-drafted draft until two qualified reviewers accept or revise it.",
+    "105 sentences per direction: meets the plan's minimum of 100, but each category has only 15, too few to compare categories reliably.",
+    "One reference per sentence: correct alternatives score lower than they should.",
+    "Speaker gender is assumed where Hindi needs it; notes say so.",
+    "Written text, not speech-recognition output: no recognition errors, fillers or missing punctuation."
+  ],
+  "history": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-21",
+      "change": "42 items per direction, 6 per category."
+    },
+    {
+      "version": "0.2.0",
+      "date": "2026-12-21",
+      "change": "105 items per direction, 15 per category (ids 07-15 added). Review records, reviewer list and import added. Still unreviewed."
+    }
+  ]
+}

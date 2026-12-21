@@ -56,6 +56,20 @@ export const bn: Messages = {
     main: "বুঝতে পারিনি — আবার বলুন",
     sub: "শুনতে পাইনি",
   },
+  translation: {
+    toggle: "ওঁদের কথা অনুবাদ করুন",
+    caption: "যন্ত্রের অনুবাদ ভুল হতে পারে। মূল কথাগুলো সবসময় থাকবে।",
+    into: "কোন ভাষায়",
+    waiting: "সার্ভারের অপেক্ষায়…",
+    on: (language) => `${language}-তে অনুবাদ হচ্ছে`,
+    original: "মূল",
+    label: (language) => `অনুবাদ (${language})`,
+    translating: "অনুবাদ হচ্ছে…",
+    busy: "অনুবাদ হয়নি: একসঙ্গে অনেক লাইন",
+    failed: "এই লাইনের অনুবাদ পাওয়া যায়নি",
+    unsupported: "এই ভাষার অনুবাদ এখনও করা যায় না",
+    skipped: "অনুবাদ হয়নি",
+  },
   toggles: {
     phoneLine: "ফোন লাইন",
     phoneLineCaption: "ফোনের মতো দুর্বল শব্দ পরীক্ষা করতে",
@@ -139,6 +153,7 @@ export const bn: Messages = {
     noClone: "এই সার্ভারে ক্লোন করা কণ্ঠ নেই।",
     tryAgain: "আবার চেষ্টা করুন",
     reconnect: "আবার যুক্ত হোন",
+    translationOff: "এখন অনুবাদ পাওয়া যাচ্ছে না। মূল কথাগুলো দেখা যাবে।",
   },
   account: {
     reveal: "পাসওয়ার্ড দেখান",

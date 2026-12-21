@@ -251,6 +251,86 @@
     color: var(--warn);
   }
 
+  /* --- Translation (phase 5) --------------------------------------------- */
+
+  /* "Original" and "Translation (…)": small, but never colour alone. */
+  .bubble-label {
+    display: block;
+    margin-bottom: 2px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  /* Below the caller's bubble, set apart by an edge and a step in, not a card. */
+  .translation {
+    max-width: 100%;
+    margin-inline-start: var(--space-3);
+    border-left: 3px dashed var(--control);
+    background: var(--surface-2);
+    padding: 8px 12px;
+  }
+
+  .translation-text {
+    font-family: var(--font-indic);
+    font-size: var(--text-lg);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .translation-pending,
+  .translation-note {
+    margin-inline-start: var(--space-3);
+    color: var(--muted);
+  }
+
+  .translation-badge {
+    flex: none;
+    max-width: 40%;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    padding: 2px 8px;
+    font-size: var(--text-xs);
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .translation-controls {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    border-top: 1px solid var(--line);
+    padding-top: var(--space-2);
+  }
+
+  .translation-languages {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+
+  .choice {
+    display: flex;
+    min-height: var(--target);
+    align-items: center;
+    gap: var(--space-3);
+    cursor: pointer;
+  }
+
+  .choice input {
+    width: 1.1em;
+    height: 1.1em;
+    flex: none;
+    accent-color: var(--accent-text);
+  }
+
+  .translation-status:empty {
+    display: none;
+  }
+
   .gap-marker {
     align-self: stretch;
     border-block: 1px dashed var(--warn);
@@ -518,5 +598,30 @@
   50% {
     opacity: 0.35;
     transform: translateY(-2px);
+  }
+}
+
+/* On a phone the badge takes its own row under the bar's controls: beside them
+   it would squeeze the status and push the options button (and its panel) left. */
+@media (max-width: 640px) {
+  .call-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .translation-badge {
+    order: 3;
+    max-width: 100%;
+    flex-basis: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .translation {
+    border-left-color: CanvasText;
+  }
+
+  .translation-badge {
+    border-color: CanvasText;
   }
 }

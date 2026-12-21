@@ -24,7 +24,14 @@ export type Conversation = {
 };
 
 export type ConversationDetail = Conversation & {
-  messages: { speaker: "caller" | "me"; text: string; lang: string | null }[];
+  messages: {
+    speaker: "caller" | "me";
+    text: string;
+    lang: string | null;
+    /** Kept only when history was on and the line was translated during the call. */
+    translation?: string | null;
+    translation_lang?: string | null;
+  }[];
 };
 
 export type PhoneCall = {

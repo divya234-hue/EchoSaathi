@@ -56,6 +56,20 @@ export const en: Messages = {
     main: "Couldn’t catch that — please repeat",
     sub: "the audio was unclear",
   },
+  translation: {
+    toggle: "Translate what they say",
+    caption: "Machine translation can be wrong. The original words always stay.",
+    into: "Translate into",
+    waiting: "Waiting for the server…",
+    on: (language) => `Translating into ${language}`,
+    original: "Original",
+    label: (language) => `Translation (${language})`,
+    translating: "Translating…",
+    busy: "Not translated: too many lines at once",
+    failed: "Translation not available for this line",
+    unsupported: "This language can’t be translated yet",
+    skipped: "Not translated",
+  },
   toggles: {
     phoneLine: "Phone line",
     phoneLineCaption: "Simulates a poor phone connection",
@@ -139,6 +153,7 @@ export const en: Messages = {
     noClone: "This server has no cloned voice.",
     tryAgain: "Try again",
     reconnect: "Reconnect",
+    translationOff: "Translation is not available right now. The original words are still shown.",
   },
   account: {
     reveal: "Show password",

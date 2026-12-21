@@ -133,7 +133,7 @@ dialled number, or of the only user when sign-in is off. See
 | `chips.py` | fixed phrases by language, the three-suggestion limit | call the network |
 | `audio.py` | frame maths, G.711 codecs | own state |
 | `gnani.py` | Gnani HTTP calls, retries | touch audio devices |
-| `harness/` | phone-line simulation and accuracy measurement | touch live calls, apart from the simulation |
+| `harness/` | phone-line simulation, accuracy measurement, offline translation evaluation and its synthetic benchmark | touch live calls, apart from the simulation; read production data |
 | `web/src/call/` | the state of one call, and the parts of its screen ([FRONTEND.md](FRONTEND.md)) | open a socket or device directly |
 | `web/src/ws.ts`, `talk.ts` | the socket and its reconnection; capture and playback | call a provider |
 | `web/src/api.ts`, `auth.tsx` | HTTP calls; the access token, in memory only | store tokens in the browser |
@@ -304,6 +304,45 @@ The 1024-byte rule is unchanged — only what a frame *represents* changes: two
 emits one frame per two received. The mode is fixed for the life of the socket;
 switching it mid-call would require a different `x-sample-rate` and thus a new
 connection.
+
+## Translation evaluation (offline)
+
+Nothing here runs inside the server. The evaluation reads files in the repository
+and writes reports to `backend/harness/reports/` (ignored by git).
+
+```
+harness/data/translation/
+  manifest.json      version, review policy and status, provenance, known gaps
+  eval_config.json   check thresholds and quality gates, each with its rationale
+  hi-en.jsonl        source, reference, category, names that must survive
+  en-hi.jsonl
+  reviewers.json     people who agreed to review (pseudonyms; edited by hand only)
+  reviews/*.jsonl    one record per reviewer and sentence, added by
+                     translation_review.py import, which refuses a file with any problem
+        │
+        ▼
+translation_eval.py ── load_dataset: refuses other languages, repeated ids, missing fields;
+        │              computes the review status from the records and refuses a
+        │              manifest that claims otherwise; applies agreed revisions
+        │
+        ├─ a system: references | echo  (controls: prove the scoring, not a translator)
+        │            file:<outputs>     (outputs made elsewhere)
+        │            provider           (the server's prompt, parser and checks; only with
+        │                                --allow-live, its own circuit breaker)
+        ▼
+mt_metrics.py ── chrF2, BLEU (own tokenizer), and checks: empty, copied source, wrong
+        │        script, number dropped or invented, a name missing, length ratio
+        ▼
+report JSON + CSV ── per example and per pair; metrics that could not be computed
+                     listed by name; gates "not_applicable" until the references have
+                     named native-speaker reviewers; a hash of the results that does
+                     not change between identical runs
+```
+
+`translation_bench.py` drives the real `TranslationService` with a stand-in
+translator whose delays and failures come from a seeded random generator. It
+measures this server's limits, timeouts, `busy` refusals and circuit breaker, never
+a provider. Its report is labelled `synthetic`.
 
 ## Latency budget (measured)
 

@@ -56,6 +56,20 @@ export const hi: Messages = {
     main: "समझ नहीं आया — दोहराइए",
     sub: "आवाज़ साफ़ नहीं थी",
   },
+  translation: {
+    toggle: "उनकी बात का अनुवाद करें",
+    caption: "मशीन अनुवाद गलत हो सकता है। मूल शब्द हमेशा दिखते रहेंगे।",
+    into: "किस भाषा में",
+    waiting: "सर्वर का इंतज़ार…",
+    on: (language) => `${language} में अनुवाद हो रहा है`,
+    original: "मूल",
+    label: (language) => `अनुवाद (${language})`,
+    translating: "अनुवाद हो रहा है…",
+    busy: "अनुवाद नहीं हुआ: एक साथ बहुत सारी पंक्तियाँ",
+    failed: "इस पंक्ति का अनुवाद उपलब्ध नहीं है",
+    unsupported: "इस भाषा का अनुवाद अभी नहीं हो सकता",
+    skipped: "अनुवाद नहीं हुआ",
+  },
   toggles: {
     phoneLine: "फ़ोन लाइन",
     phoneLineCaption: "फ़ोन जैसी कमज़ोर आवाज़ आज़माने के लिए",
@@ -139,6 +153,7 @@ export const hi: Messages = {
     noClone: "इस सर्वर पर क्लोन की हुई आवाज़ नहीं है।",
     tryAgain: "दोबारा कोशिश करें",
     reconnect: "फिर से जोड़ें",
+    translationOff: "अभी अनुवाद उपलब्ध नहीं है। मूल शब्द दिखते रहेंगे।",
   },
   account: {
     reveal: "पासवर्ड दिखाएँ",

@@ -38,3 +38,6 @@ backend/embedding.json
 .coverage
 coverage.xml
 coverage/
+
+# Evaluation and benchmark reports (regenerate with harness/translation_eval.py, translation_bench.py)
+backend/harness/reports/

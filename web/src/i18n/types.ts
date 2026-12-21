@@ -48,6 +48,21 @@ export type Messages = {
     turns: (n: number) => string;
   };
   retry: { main: string; sub: string };
+  /** Translation of the other person's words (phase 5). `language` is a display name. */
+  translation: {
+    toggle: string;
+    caption: string;
+    into: string;
+    waiting: string;
+    on: (language: string) => string;
+    original: string;
+    label: (language: string) => string;
+    translating: string;
+    busy: string;
+    failed: string;
+    unsupported: string;
+    skipped: string;
+  };
   toggles: {
     phoneLine: string;
     phoneLineCaption: string;
@@ -116,6 +131,7 @@ export type Messages = {
     noClone: string;
     tryAgain: string;
     reconnect: string;
+    translationOff: string;
   };
   account: {
     reveal: string;

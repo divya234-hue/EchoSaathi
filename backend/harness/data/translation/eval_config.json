@@ -1,0 +1,37 @@
+{
+  "version": "0.1.0",
+  "dataset": "manifest.json",
+  "pairs": ["hi-en", "en-hi"],
+  "metrics": {
+    "chrf": {"char_order": 6, "beta": 2, "note": "chrF2 as defined by Popović (2015) and used by sacreBLEU; computed by harness/mt_metrics.py"},
+    "bleu": {"max_order": 4, "sentence_smoothing": "exp", "tokenizer": "harness/mt_metrics.py (own; not comparable with sacreBLEU's 13a)"},
+    "comet": {"enabled": false, "reason": "Needs a neural model (for example Unbabel/wmt22-comet-da, about 2 GB, with PyTorch) that is not installed here. Reported as unavailable, never estimated."},
+    "human": {"fields": ["adequacy", "fluency"], "scale": "1-5", "reason": "Meaning accuracy, semantic preservation, fluency and grammar need human ratings; without a ratings file they are reported as unavailable."}
+  },
+  "checks": {
+    "min_script_share": 0.6,
+    "omission_ratio": 0.5,
+    "addition_ratio": 2.0,
+    "rationale": {
+      "min_script_share": "The value the server already uses before showing a translation (app/integrations/translation.py), so the harness flags exactly what users would not see.",
+      "omission_ratio": "Output under half the reference's length (characters, spaces removed) is unlikely to carry the whole meaning; a flag for review, not a verdict.",
+      "addition_ratio": "Output over twice the reference's length suggests added material; a flag for review, not a verdict."
+    }
+  },
+  "gates": {
+    "require_reviewed_references": true,
+    "max_number_error_rate": 0.0,
+    "max_entity_error_rate": 0.05,
+    "max_empty_or_same_rate": 0.0,
+    "max_failure_rate": 0.05,
+    "min_corpus_chrf": null,
+    "rationale": {
+      "require_reviewed_references": "Scores against unreviewed references measure agreement with a draft, not quality.",
+      "max_number_error_rate": "A changed time, amount or dose in an appointment, payment or medicine conversation can cause real harm; none is acceptable.",
+      "max_entity_error_rate": "Names may be transliterated in more than one way that the entity lists miss; 5% leaves room for that while catching systematic corruption. To be revisited after review.",
+      "max_empty_or_same_rate": "An empty or untranslated output is shown as a translation only if the server's checks fail; the harness expects none.",
+      "max_failure_rate": "Up to 1 line in 20 may fall back to 'not available' without making the feature useless; matches the 5% the operator sees as `failed` in the metrics.",
+      "min_corpus_chrf": "Deliberately not set. A chrF threshold only means something relative to a baseline measured on reviewed references with the real provider. Set it to that baseline minus a regression margin once one exists."
+    }
+  }
+}

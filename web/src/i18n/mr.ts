@@ -56,6 +56,20 @@ export const mr: Messages = {
     main: "समजले नाही — पुन्हा सांगा",
     sub: "ऐकू आले नाही",
   },
+  translation: {
+    toggle: "त्यांच्या बोलण्याचे भाषांतर करा",
+    caption: "यंत्राचे भाषांतर चुकू शकते. मूळ शब्द नेहमी दिसत राहतील.",
+    into: "कोणत्या भाषेत",
+    waiting: "सर्व्हरची वाट पाहत आहे…",
+    on: (language) => `${language} मध्ये भाषांतर होत आहे`,
+    original: "मूळ",
+    label: (language) => `भाषांतर (${language})`,
+    translating: "भाषांतर होत आहे…",
+    busy: "भाषांतर झाले नाही: एकाच वेळी खूप ओळी",
+    failed: "या ओळीचे भाषांतर उपलब्ध नाही",
+    unsupported: "या भाषेचे भाषांतर अजून होऊ शकत नाही",
+    skipped: "भाषांतर झाले नाही",
+  },
   toggles: {
     phoneLine: "फोन लाइन",
     phoneLineCaption: "फोनसारखा कमजोर आवाज तपासण्यासाठी",
@@ -139,6 +153,7 @@ export const mr: Messages = {
     noClone: "या सर्व्हरवर क्लोन केलेला आवाज नाही.",
     tryAgain: "पुन्हा प्रयत्न करा",
     reconnect: "पुन्हा जोडा",
+    translationOff: "सध्या भाषांतर उपलब्ध नाही. मूळ शब्द दिसत राहतील.",
   },
   account: {
     reveal: "पासवर्ड दाखवा",

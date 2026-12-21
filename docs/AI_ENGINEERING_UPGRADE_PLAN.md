@@ -127,9 +127,9 @@ Frontend: 47 Vitest tests with a fake socket. All must keep passing.
 | `backend/migrations/versions/0002_metric_minutes.py` | Rollup table |
 | `backend/app/integrations/translation.py` | `Translator` protocol, model-based translator, checks on its output |
 | `backend/app/websocket/translation.py` | Per-call queue: cache, concurrency limit, cancellation, messages |
-| `backend/harness/chrf.py`, `harness/translation_eval.py` | Offline evaluation (chrF, character n-gram F-score), no new dependency |
+| `backend/harness/mt_metrics.py`, `harness/translation_eval.py`, `harness/translation_bench.py` | Offline evaluation (chrF, BLEU, output checks) and a synthetic load benchmark, no new dependency. Built in phase 6 (named `mt_metrics.py`, not `chrf.py`) |
 | `backend/harness/data/translation/<src>-<tgt>.jsonl` | Reference translations. **Must be written or checked by native speakers** |
-| `backend/tests/test_telemetry.py`, `test_translation.py`, `test_chrf.py`; `tests/platform/test_engineering_api.py`, `test_translation_ws.py` | Tests |
+| `backend/tests/test_telemetry.py`, `test_translation.py`, `test_chrf.py` (built in phase 6 as `test_translation_eval.py`); `tests/platform/test_engineering_api.py`, `test_translation_ws.py` | Tests |
 | `web/src/pages/Engineering.tsx`, `components/ui/Chart.tsx` | Dashboard page; small SVG line and bar charts, no library |
 | `web/src/test/engineering.test.tsx`, `translation.test.tsx` | Tests |
 
@@ -166,7 +166,7 @@ Frontend: 47 Vitest tests with a fake socket. All must keep passing.
 | M12 | Speech connection health | Connection attempts by outcome, reconnections, give-ups | `stt.py` |
 | M13 | Request counts | HTTP by route template and status class; WebSocket messages by type; transcripts; replies | Middleware, `handler.py`, `call.py` |
 | M14 | Concurrent sessions | Gauges: open pages, calls with speech running, phone calls. Per minute: last value and maximum | `registry.py`, `stt.py` |
-| M15 | Translation quality | **Offline only**: chrF against reference translations (section 5.7) | `harness/translation_eval.py` |
+| M15 | Translation quality | **Offline only**: chrF and BLEU against reference translations, plus the M16 checks (section 5.7). Harness built in phase 6; **no result yet**: references unreviewed, provider not run | `harness/translation_eval.py` |
 | M16 | Translation output checks | Share of outputs that are empty, in the wrong script, unchanged from the source, or of extreme length ratio. **These are warning signs, not accuracy** | `integrations/translation.py` |
 
 Two things are deliberately **not** measured:
@@ -307,6 +307,10 @@ to show the effect (section 9).
   because it uses credits, and its results are stored as a report file.
 - The dashboard shows the latest report, with the date, set size and pairs covered.
   It says "no evaluation" for any pair without one.
+- Phase 6 status: the harness exists; the set has 105 sentences per direction,
+  drafted with an AI assistant and **not** checked by native speakers. A review
+  workflow exists for them (`harness/translation_review.py`). The dashboard part is
+  not built.
 
 ### 5.8 History
 
@@ -745,3 +749,81 @@ Tests: SQLite 555 run, 551 passed, 4 skipped, 93% coverage; PostgreSQL 17.12
 platform suite 263 passed; migrations up and down on PostgreSQL with no schema
 difference; web app 82 passed, lint and build clean.
 
+### Phase 5: translation in the live call (done, 21 December 2026)
+
+Frontend only; no server or protocol change.
+
+- **Controls:** in **Call options**, only when `hello.translation.available`. A
+  switch, off by default, with a machine-translation warning; once the server
+  confirms, English or हिंदी (the page offers no other language whatever the server
+  lists). The call bar shows the language in use.
+- **Lines:** "Original" on the caller's words; below them "Translating…", then the
+  translation labelled with its language, or a short note (busy, not available,
+  language not translatable, not translated). Nothing for a line already in that
+  language. No provider reason is shown.
+- **Matching:** by `line_id`, the connection the line arrived on, and the language
+  asked for that line, so late, old-language, old-call and old-connection results
+  are dropped. Changing language or turning it off clears waiting lines.
+- **Reconnecting:** the choice is sent again once after `hello`; lines still waiting
+  are marked not available; a refused choice is not asked again.
+- **History:** a saved conversation shows a kept translation under the original.
+- **Not included:** asking again for one failed line (needs a server message),
+  translating replies, a reply preview, and Phase 6 evaluation.
+
+Tests: web app 98 passed (16 new); backend unchanged, 555 run, 551 passed, 4 skipped.
+Browser check in Edge with axe-core at 1280, 390 and 320 px, light theme and reduced
+motion: no violations, no sideways scrolling; one layout fault found and fixed (the
+new badge squeezed the call bar on phones).
+
+
+### Phase 6: translation evaluation (done, 21 December 2026; no quality result yet)
+
+Offline tooling only; no change to the server, the protocol or the web app.
+
+- **Dataset** `backend/harness/data/translation/`, version 0.1.0: 42 sentences per
+  direction (hi→en, en→hi), 6 in each of seven categories. Original sentences, no
+  personal data. `manifest.json` records that the references were **drafted with an
+  AI assistant and not reviewed by native speakers**, with no reviewers listed, and
+  lists the gaps (42 rather than 100, one reference, written text, masculine forms
+  by default).
+- **Metrics** `harness/mt_metrics.py`: chrF2 and BLEU with no new dependency (BLEU
+  uses its own tokenizer: not comparable with sacreBLEU), and checks for empty or
+  copied output, wrong script, numbers dropped or invented, listed names missing and
+  length ratio. COMET unavailable (no model or `torch`); adequacy and fluency only
+  from a ratings file people wrote.
+- **Runner** `harness/translation_eval.py`: controls (`references`, `echo`), outputs
+  from a file, or the provider through the server's own prompt, parser and checks,
+  with its own circuit breaker and only with `--allow-live`. JSON and CSV reports,
+  per example and per pair, with a results hash that identical runs reproduce.
+- **Gates** `eval_config.json`: number errors 0, names lost ≤ 5%, empty or copied
+  outputs 0, failures ≤ 5%; no chrF minimum until a reviewed baseline exists. Always
+  `not_applicable` while the references are unreviewed.
+- **Benchmark** `harness/translation_bench.py`: the real `TranslationService` with a
+  seeded stand-in, labelled synthetic. Excess load refused as `busy` in under 1 ms;
+  throughput close to slots ÷ latency; the breaker opens after 5 failures and
+  recovers.
+- **Not done:** native-speaker review, a provider run (needs the owner's approval
+  for credits), real provider latency, the dashboard view of the latest report.
+
+Tests: backend 611 run, 607 passed, 4 skipped (56 new), 93% covered; web app
+unchanged, 98 passed. Results in `docs/TESTING.md`, "Translation evaluation".
+
+### Phase 6 continued: larger set and native-speaker review (21 December 2026)
+
+- **Dataset 0.2.0:** 105 sentences per direction, 15 per category (ids 07–15 added),
+  still drafted with an AI assistant and still `unreviewed`. Every reference passes
+  its own checks.
+- **Review workflow** `harness/translation_review.py`, with instructions for
+  reviewers in `harness/data/translation/REVIEWING.md` (meaning, fluency, names,
+  numbers, dates and times, code-switching, ambiguity, gender, and 1–5 rating
+  anchors). Reviewers are listed by hand in `reviewers.json` under pseudonyms;
+  program-like ids are refused; no tool adds one. `template` makes a review sheet;
+  `import` validates it with every earlier file and refuses it whole on any problem;
+  `check` reports status and problems.
+- **Status is computed, not declared:** two agreeing reviewers per sentence by
+  default; disagreements are conflicts; `load_dataset` refuses a manifest whose
+  status the records do not support. Gates stay `not_applicable` until every
+  sentence is accepted, revised or rejected.
+- **Ratings** of system outputs follow the same reviewer rules and are refused for
+  the wrong system, a different output, duplicates or unknown items.
+- **Not done:** any actual review (no reviewer is listed), a provider run.

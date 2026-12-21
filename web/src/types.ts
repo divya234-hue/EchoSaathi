@@ -126,4 +126,19 @@ export type Line = {
   latency_ms?: number;
   /** A reply's progress; none once the server reports that it was spoken. */
   state?: "waiting" | "failed" | "unsure";
+  /** The server's `transcript.id`. Ids restart with every connection, so `connection` says which. */
+  serverId?: number;
+  connection?: number;
+  /** This line's translation, beside the original; absent when none was asked for. */
+  translation?: LineTranslation;
+};
+
+/** Where one caller line's translation stands. `text` is set only when `translated`. */
+export type LineTranslation = {
+  state: "translating" | "translated" | "skipped" | "busy" | "failed" | "unsupported";
+  /** The language it was asked for. A result in any other language is not this line's. */
+  lang: string;
+  text?: string;
+  /** Skipped because the line is already in `lang`: nothing to show. */
+  same?: boolean;
 };

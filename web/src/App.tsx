@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Microphone } from "./call/Microphone";
 import { SummaryCard } from "./call/Summary";
 import { Transcript } from "./call/Transcript";
+import { TranslationControls, useLanguageName } from "./call/TranslationControls";
 import { type Call, useCall } from "./call/useCall";
 import { Mascot, type MascotState } from "./components/Mascot";
 import { PeacockField } from "./components/PeacockField";
@@ -111,7 +112,9 @@ export default function App({
 /** What is happening now, always in words, with the controls for the whole call. */
 function CallBar({ call, live }: { call: Call; live: boolean }) {
   const { m } = useI18n();
+  const languageName = useLanguageName();
   const { label, tone } = callStatus(call, m);
+  const into = call.translationOn && !call.ended ? call.translationTarget : null;
   return (
     <div className="call-bar">
       <p className="status" role="status" data-state={tone}>
@@ -123,6 +126,12 @@ function CallBar({ call, live }: { call: Call; live: boolean }) {
         <span className="status-label">{label}</span>
         {call.carrier?.from && <span className="status-caller">{call.carrier.from}</span>}
       </p>
+      {/* Outside the status line, so that it is read when found, not on every change. */}
+      {into && (
+        <span className="translation-badge">
+          {m.translation.on(languageName(into) ?? into)}
+        </span>
+      )}
       {live && (
         <button type="button" className="btn btn-danger" onClick={call.endCall}>
           <Icon name="stop" />
@@ -149,6 +158,7 @@ function CallBar({ call, live }: { call: Call; live: boolean }) {
                   onChange={call.setClonedVoice}
                 />
               )}
+              <TranslationControls call={call} />
             </>
           )}
         </Popover>

@@ -1,23 +1,11 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../components/ui/Icon";
 import { useI18n } from "../i18n";
-import type { Line } from "../types";
+import type { Line, LineTranslation } from "../types";
+import { useLanguageName } from "./TranslationControls";
 
 /** Closer to the end than this still counts as reading the latest words. */
 const NEAR_END_PX = 60;
-
-/** "hi-IN" as the reader would say it: Hindi, हिन्दी, … */
-function useLanguageName() {
-  const { locale } = useI18n();
-  return (code: string | null | undefined) => {
-    if (!code) return null;
-    try {
-      return new Intl.DisplayNames([locale], { type: "language" }).of(code.split("-")[0]);
-    } catch {
-      return code;
-    }
-  };
-}
 
 /**
  * The conversation so far. It follows the newest words until the user scrolls
@@ -135,12 +123,15 @@ function Turn({
   // Shown when the speaker or language changes; always there for screen readers.
   const changed = previous?.who !== line.who || (language && previous.lang !== line.lang);
   const name = line.who === "me" ? m.history.me : m.history.caller;
+  // "Original" only where a translation is, or will be, shown beside it.
+  const translated = line.translation && !line.translation.same;
   return (
     <li className={`turn turn-${line.who}`}>
       <span className={changed ? "turn-who" : "sr-only"}>
         {language ? `${name} – ${language}` : name}
       </span>
       <div className={`bubble bubble-${line.who}`}>
+        {translated && <span className="bubble-label">{m.translation.original}</span>}
         <p className="bubble-text" lang={line.lang ?? undefined}>
           {line.text}
         </p>
@@ -148,6 +139,7 @@ function Turn({
           <small className="bubble-meta">{line.latency_ms} ms</small>
         )}
       </div>
+      {line.translation && <TranslationOf translation={line.translation} />}
       {line.state === "waiting" && (
         <span className="turn-state">
           <span className="spinner" aria-hidden="true" />
@@ -164,5 +156,48 @@ function Turn({
         </span>
       )}
     </li>
+  );
+}
+
+/**
+ * A caller line's translation, below the original and never instead of it.
+ *
+ * The log around it announces what is added. "Translating…" is hidden from
+ * screen readers, so each line is announced once, when its result arrives.
+ */
+function TranslationOf({ translation }: { translation: LineTranslation }) {
+  const { m } = useI18n();
+  const languageName = useLanguageName();
+  const { state, lang, text } = translation;
+  if (translation.same) return null; // already in that language: nothing to add
+  if (state === "translating")
+    return (
+      <span className="turn-state translation-pending" aria-hidden="true">
+        <span className="spinner" />
+        {m.translation.translating}
+      </span>
+    );
+  if (state === "translated" && text)
+    return (
+      <div className="translation" data-state="translated">
+        <span className="bubble-label">{m.translation.label(languageName(lang) ?? lang)}</span>
+        <p className="translation-text" lang={lang}>
+          {text}
+        </p>
+      </div>
+    );
+  const sentence =
+    state === "busy"
+      ? m.translation.busy
+      : state === "unsupported"
+        ? m.translation.unsupported
+        : state === "failed"
+          ? m.translation.failed
+          : m.translation.skipped;
+  return (
+    <span className="turn-state translation-note" data-state={state}>
+      <Icon name="warning" />
+      {sentence}
+    </span>
   );
 }
