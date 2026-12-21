@@ -14,7 +14,7 @@ import logging
 
 import websockets
 
-from app.core import metrics
+from app.core import metrics, telemetry
 from app.core.resilience import backoff
 from gnani import KEY
 from harness.phone_line import PhoneLine
@@ -35,6 +35,14 @@ MIN_GAP = 0.75               # of a period: the closest two frames may be
 MAX_LATE_S = 0.5             # after a longer stall, resume instead of catching up
 
 log = logging.getLogger("app.stt")
+
+_running = 0                 # sessions whose connection loop is alive
+
+
+def _sessions(change):
+    global _running
+    _running += change
+    telemetry.record("stt_sessions", _running)
 
 
 def headers(lang="indic-auto", rate=16000, telephony=False):
@@ -219,6 +227,15 @@ class _Session:
             log.exception("stt.transcript_handler_failed")
 
     async def _run(self):
+        # Counted here, not in start/stop: a session that gives up is dropped by
+        # its call without being stopped.
+        _sessions(+1)
+        try:
+            await self._connect_loop()
+        finally:
+            _sessions(-1)
+
+    async def _connect_loop(self):
         loop = asyncio.get_running_loop()
         attempt = 0
         while not self._stop.is_set():
@@ -229,6 +246,7 @@ class _Session:
                                             self.telephony)
                 opened_at = loop.time()
                 metrics.stt_connects.labels("ok").inc()
+                telemetry.record("provider_requests", a="stt", b="ok")
                 self._settled.set()
                 await self._report("ready")
                 try:
@@ -247,6 +265,8 @@ class _Session:
                 return
             if opened_at is None:
                 metrics.stt_connects.labels("failed").inc()
+                outcome = "timeout" if reason == "TimeoutError" else "failed"
+                telemetry.record("provider_requests", a="stt", b=outcome)
             elif loop.time() - opened_at >= STABLE_AFTER_S:
                 attempt = 0
             if attempt >= MAX_RETRIES:
@@ -254,12 +274,14 @@ class _Session:
                 return
             log.warning("stt.reconnecting",
                         extra={"reason": reason, "attempt": attempt + 1})
+            telemetry.record("stt_reconnects")
             await self._report("reconnecting")
             await asyncio.sleep(backoff(attempt, base=0.5))
             attempt += 1
 
     async def _give_up(self, reason: str):
         metrics.stt_connects.labels("gave_up").inc()
+        telemetry.record("provider_requests", a="stt", b="gave_up")
         log.error("stt.failed", extra={"reason": reason})
         self._failed = True
         self._settled.set()

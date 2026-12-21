@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextvars import ContextVar
 
 from app.core.config import LLMConfig
 from app.core.env import load_env
@@ -39,6 +40,9 @@ MODEL = _CONFIG.model
 # Identifies this server process to OpenCode. It is not a user or a login.
 SESSION = _CONFIG.session
 _CLIENT = ChatClient(CircuitBreaker("llm"))
+# What the current request is for, for measurements only. Kept out of `_post`'s
+# arguments so the many tests that replace `_post` keep working.
+_PURPOSE: ContextVar[str] = ContextVar("llm_purpose", default="")
 
 # For the prompt only: the model is told the language, not a code it must guess.
 _LANGUAGES = {
@@ -66,7 +70,16 @@ def _post(messages, max_tokens=200):
     if not config.api_key:
         return None
     return _CLIENT.ask(OpenAICompatible(config), messages, max_tokens,
-                       config.timeout_s)
+                       config.timeout_s, purpose=_PURPOSE.get())
+
+
+def _post_for(purpose: str, messages, **kwargs):
+    """`_post`, with the request's purpose recorded for the measurements."""
+    token = _PURPOSE.set(purpose)
+    try:
+        return _post(messages, **kwargs)
+    finally:
+        _PURPOSE.reset(token)
 
 
 def _unfenced(text: str) -> str:
@@ -137,7 +150,7 @@ def summary(lines, lang: str = "en") -> dict | None:
         "transcript; never invent names, times, amounts or promises. If a field "
         f"is not in the transcript, use an empty string. Write in {language}."
     )
-    data = _json_object(_post([
+    data = _json_object(_post_for("summary", [
         {"role": "system", "content": system},
         {"role": "user", "content": f"Transcript:\n{transcript}"},
     ], max_tokens=300) or "")
@@ -175,7 +188,7 @@ def direct_reply(line: str, lang: str | None, context=()) -> str | None:
         "price or a promise. If no direct reply fits, return []."
     )
     prompt = recent + "\n" if recent else ""
-    content = _post([
+    content = _post_for("suggest", [
         {"role": "system", "content": system},
         {"role": "user", "content": f"{prompt}last line: {text}"},
     ])

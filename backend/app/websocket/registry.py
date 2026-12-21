@@ -9,7 +9,7 @@ import asyncio
 import uuid
 from typing import TYPE_CHECKING
 
-from app.core import metrics
+from app.core import metrics, telemetry
 
 if TYPE_CHECKING:
     from app.websocket.call import Call
@@ -34,6 +34,7 @@ class PageRegistry:
         pages = self._pages.setdefault(call.owner, [])
         pages.append(call)
         metrics.ws_connections.labels("page").inc()
+        self._count_pages()
         return pages[0] if len(pages) > self._max_per_owner else None
 
     def remove(self, call: "Call") -> None:
@@ -44,6 +45,10 @@ class PageRegistry:
         if not pages:
             del self._pages[call.owner]
         metrics.ws_connections.labels("page").dec()
+        self._count_pages()
+
+    def _count_pages(self) -> None:
+        telemetry.record("pages_open", sum(len(pages) for pages in self._pages.values()))
 
     def has_pages(self) -> bool:
         return bool(self._pages)
@@ -60,11 +65,13 @@ class PageRegistry:
             return False
         self._phone_calls += 1
         metrics.phone_calls_active.set(self._phone_calls)
+        telemetry.record("phone_calls_active", self._phone_calls)
         return True
 
     def release_phone_call(self) -> None:
         self._phone_calls -= 1
         metrics.phone_calls_active.set(self._phone_calls)
+        telemetry.record("phone_calls_active", self._phone_calls)
 
     @property
     def phone_lines_busy(self) -> bool:

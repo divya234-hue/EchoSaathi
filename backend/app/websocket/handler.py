@@ -9,7 +9,7 @@ from aiohttp import WSMsgType, web
 import tts
 from app.api.security import bearer_token, check_origin
 from app.context import CONTEXT, Context
-from app.core import metrics
+from app.core import metrics, telemetry
 from app.core.errors import Unauthorized
 from app.core.logging import connection_id
 from app.core.ratelimit import TokenBucket
@@ -25,6 +25,18 @@ HEARTBEAT_S = 30
 MAX_MESSAGE_BYTES = 64 * 1024
 MAX_AUDIO_BYTES = 8 * 1024  # the page sends 1024 at a time
 MAX_VIOLATIONS = 20
+
+
+def close_outcome(code: int | None, by_server: bool) -> str:
+    """How a page connection ended: by this server, normally, or cut off.
+
+    `code` alone cannot tell: after the server closes, it holds the page's reply.
+    """
+    if by_server:
+        return "server"
+    if code in (1000, 1001):
+        return "normal"
+    return "abnormal"  # 1006 or no close frame at all
 
 
 async def _authenticate(request: web.Request, context: Context) -> Principal | None:
@@ -89,6 +101,8 @@ async def ws_handler(request: web.Request) -> web.StreamResponse:
         log.debug("ws.client_left")  # mid-message; cleanup below is all that remains
     finally:
         context.pages.remove(call)
+        # Before the cleanup: a page that left cancels this handler at that await.
+        telemetry.record("ws_closes", a=close_outcome(ws.close_code, call.closed_by_server))
         await context.cleanup.run(call.close())
         log.info("ws.disconnected", extra={"code": ws.close_code})
     return ws
@@ -139,11 +153,14 @@ async def _receive(call: Call) -> None:
                 return
             try:
                 parsed = protocol.parse(message.data)
+                telemetry.record("ws_messages", a=getattr(parsed, "type", "unknown"))
                 if parsed is not None:
                     await _dispatch(call, parsed)
             except protocol.MalformedMessage:
+                telemetry.record("ws_messages", a="malformed")
                 violations += 1
             except protocol.InvalidMessage as exc:
+                telemetry.record("ws_messages", a="invalid")
                 violations += 1
                 await call.send_error("invalid_message", f"Invalid '{exc}' message.")
         if violations >= MAX_VIOLATIONS:

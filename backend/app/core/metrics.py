@@ -21,3 +21,28 @@ circuit_open = Gauge("circuit_open", "1 while calls to a provider are paused", [
 
 phone_calls = Counter("phone_calls_total", "Inbound phone calls", ["outcome"])
 phone_calls_active = Gauge("phone_calls_active", "Phone calls in progress")
+
+# Added for the engineering dashboard. Updated through `app.core.telemetry`.
+llm_purpose_seconds = Histogram(
+    "llm_purpose_seconds", "Chat completion duration", ["purpose", "outcome"], buckets=_LATENCY
+)
+llm_purpose_tokens = Counter("llm_purpose_tokens_total", "Tokens", ["purpose", "kind"])
+reply_wait = Histogram(
+    "reply_wait_seconds", "Time a reply waited behind earlier ones", buckets=_LATENCY
+)
+reply_first_audio = Histogram(
+    "reply_first_audio_seconds",
+    "Reply received to first audio",
+    ["output", "cache"],
+    buckets=_LATENCY,
+)
+suggestion = Histogram(
+    "suggestion_seconds", "Transcript sent to suggestions sent", buckets=_LATENCY
+)
+suggestions = Counter("suggestions_total", "Suggestion requests", ["outcome"])
+ws_closes = Counter("ws_closes_total", "Page WebSockets closed", ["outcome"])
+ws_messages = Counter("ws_messages_total", "Page messages", ["type"])
+call_events = Counter("call_events_total", "Transcripts and replies", ["event"])
+stt_reconnects = Counter("stt_reconnects_total", "Speech-to-text reconnections")
+stt_sessions = Gauge("stt_sessions_active", "Speech-to-text sessions running")
+exotel_hangups = Counter("exotel_hangups_total", "Phone hang-up requests", ["outcome"])

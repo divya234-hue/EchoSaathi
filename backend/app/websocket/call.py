@@ -16,7 +16,8 @@ from aiohttp import web
 import chips
 import llm
 import tts
-from app.core import metrics
+from app.core import metrics, telemetry
+from app.core.telemetry import elapsed_ms
 from app.services.history import FinishedCall, HistoryService
 from app.websocket import summary as cards
 from app.websocket.protocol import CLOSE_CODES
@@ -99,6 +100,7 @@ class Call:
         self.carrier: Any = None  # the live phone call, when there is one
         self._was_phone_call = False
         self._seq = 0  # bumped by new_call, so a late summary cannot land
+        self.closed_by_server = False  # set by `disconnect`, for the measurements
         self._stt_interrupted = False
 
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -124,6 +126,7 @@ class Call:
         await self.send({"type": "error", "code": code, "message": message})
 
     async def disconnect(self, reason: str) -> None:
+        self.closed_by_server = True
         metrics.ws_rejected.labels(reason).inc()
         log.info("ws.disconnecting", extra={"reason": reason})
         close = self.ws.close(code=CLOSE_CODES[reason], message=reason.encode())
@@ -182,9 +185,14 @@ class Call:
             return
         if latency_ms:
             metrics.stt_seconds.observe(latency_ms / 1000)
+            telemetry.record("stt_reported_latency", latency_ms)
+        if audio_ms:
+            telemetry.record("stt_segment", audio_ms)
         if looks_unusable(text, audio_ms):
+            telemetry.record("call_events", a="unusable")
             await self.send({"type": "retry"})
             return
+        telemetry.record("call_events", a="transcript")
         self.lines.append({"who": "caller", "text": text, "lang": lang})
         self.last_lang = lang or self.last_lang
         await self.send(
@@ -223,17 +231,28 @@ class Call:
         self._suggesting = self.spawn(self._suggest(text, lang))
 
     async def _suggest(self, text: str, lang: str | None) -> None:
+        # Starts right after the transcript was sent, so this measures M8.
+        started = time.monotonic()
         context = [ln["text"] for ln in self.lines if ln["who"] == "caller"][-CONTEXT_LINES:]
         try:
             answer = await asyncio.wait_for(
                 asyncio.to_thread(llm.direct_reply, text, lang, context), SUGGEST_TIMEOUT_S
             )
+        except asyncio.CancelledError:
+            telemetry.record("suggestions", a="cancelled")  # a newer line, or the end
+            raise
         except Exception as exc:
             # The page keeps its built-in replies, so a failure changes nothing there.
+            timed_out = isinstance(exc, TimeoutError)
+            telemetry.record("suggestions", a="timeout" if timed_out else "failed")
             log.warning("llm.suggestion_failed", extra={"error": type(exc).__name__})
             return
         if suggested := chips.for_transcript(lang, answer):
             await self.send({"type": "suggest", "chips": suggested, "lang": lang})
+            telemetry.record("suggestion_latency", elapsed_ms(started))
+            telemetry.record("suggestions", a="ok")
+        else:
+            telemetry.record("suggestions", a="empty")
 
     async def on_audio(self, data: bytes) -> None:
         """Audio from the page: only in talk mode, and never into a phone call."""
@@ -273,19 +292,33 @@ class Call:
         text = text.strip()
         if not text or self.ended:
             return
+        received = time.monotonic()
         if reply_id is not None:
             if reply_id in self._reply_ids:
+                telemetry.record("call_events", a="reply_duplicate")
                 return
             self._reply_ids.append(reply_id)
         if len(self._replies) >= MAX_PENDING_REPLIES:
+            telemetry.record("call_events", a="reply_refused")
             await self.send_error("too_many_replies", "Wait for the current reply to finish.")
             return
-        self._replies.add(self.spawn(self._reply(text)))
+        telemetry.record("call_events", a="reply")
+        self._replies.add(self.spawn(self._reply(text, received)))
 
-    async def _reply(self, text: str) -> None:
+    @property
+    def _output(self) -> str:
+        """Where a reply is heard, for the measurements."""
+        if self.carrier is not None:
+            return "phone"
+        return "page" if self.mode == MODE_TALK else "speaker"
+
+    async def _reply(self, text: str, received: float) -> None:
         async with self.speaking:
             if self.ended:
                 return
+            started = time.monotonic()
+            telemetry.record("reply_wait", (started - received) * 1000)
+            output = self._output
             lang = self.reply_lang
             self.lines.append({"who": "me", "text": text, "lang": lang})
             await self.send({"type": "status", "state": "speaking"})
@@ -295,7 +328,14 @@ class Call:
                 ttfa, cached = await self._speak(text, lang)
                 if not cached:
                     metrics.tts_first_audio.observe(ttfa / 1000)
+                    telemetry.record("tts_first_audio", ttfa)
                 metrics.tts_requests.labels("cached" if cached else "ok").inc()
+                telemetry.record("provider_requests", a="tts", b="cached" if cached else "ok")
+                # M7: reply received → first audio, using the provider's own first-audio time.
+                first_audio = (started - received) * 1000 + ttfa
+                telemetry.record(
+                    "reply_first_audio", first_audio, output, "cached" if cached else "uncached"
+                )
                 await self.send(
                     {"type": "speak", "text": text, "ttfa_ms": ttfa, "cached": cached, "lang": lang}
                 )
@@ -303,6 +343,7 @@ class Call:
                 raise
             except Exception:
                 metrics.tts_requests.labels("failed").inc()
+                telemetry.record("provider_requests", a="tts", b="failed")
                 log.exception("tts.reply_failed")
                 await self.send_error("tts_failed", "The reply could not be spoken. Try again.")
             finally:

@@ -10,7 +10,7 @@ from typing import Any, Protocol
 
 import requests
 
-from app.core import metrics
+from app.core import metrics, telemetry
 from app.core.config import LLMConfig
 from app.core.errors import ProviderError
 from app.core.resilience import CircuitBreaker, backoff
@@ -87,6 +87,10 @@ def _parse(response: requests.Response) -> Completion:
     return Completion(text, tokens("prompt_tokens"), tokens("completion_tokens"))
 
 
+def _ms(started: float) -> float:
+    return (time.monotonic() - started) * 1000
+
+
 class ChatClient:
     """Adds a total deadline, one retry, a circuit breaker and metrics."""
 
@@ -94,11 +98,21 @@ class ChatClient:
         self._breaker = breaker
 
     def ask(
-        self, provider: ChatProvider, messages: Messages, max_tokens: int, timeout_s: float
+        self,
+        provider: ChatProvider,
+        messages: Messages,
+        max_tokens: int,
+        timeout_s: float,
+        purpose: str = "",
     ) -> str | None:
-        """The answer, or None. Suggestions are optional, so failures never raise."""
+        """The answer, or None. Suggestions are optional, so failures never raise.
+
+        `purpose` ("suggest", "summary", "translate") only labels the measurements.
+        """
+        provider_name = f"llm.{purpose}"
         if not self._breaker.allow():
             metrics.llm_requests.labels("skipped").inc()
+            telemetry.record("provider_requests", a=provider_name, b="skipped")
             return None
         started = time.monotonic()
         deadline = started + timeout_s
@@ -113,6 +127,9 @@ class ChatClient:
                     continue
                 self._breaker.failure()
                 metrics.llm_requests.labels("failed").inc()
+                outcome = "timeout" if "Timeout" in exc.reason else "failed"
+                telemetry.record("llm_latency", _ms(started), purpose, outcome)
+                telemetry.record("provider_requests", a=provider_name, b=outcome)
                 log.warning("llm.failed", extra={"reason": exc.reason, "attempts": attempt + 1})
                 return None
             self._breaker.success()
@@ -120,5 +137,9 @@ class ChatClient:
             metrics.llm_seconds.observe(time.monotonic() - started)
             metrics.llm_tokens.labels("input").inc(answer.input_tokens)
             metrics.llm_tokens.labels("output").inc(answer.output_tokens)
+            telemetry.record("llm_latency", _ms(started), purpose, "ok")
+            telemetry.record("provider_requests", a=provider_name, b="ok")
+            telemetry.record("llm_tokens", answer.input_tokens, purpose, "input")
+            telemetry.record("llm_tokens", answer.output_tokens, purpose, "output")
             return answer.text
         return None

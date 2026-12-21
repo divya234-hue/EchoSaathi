@@ -10,7 +10,7 @@ from aiohttp import web
 
 from app.api.security import client_ip
 from app.context import CONTEXT
-from app.core import metrics
+from app.core import metrics, telemetry
 from app.core.errors import AppError
 from app.core.logging import request_id
 
@@ -74,6 +74,7 @@ async def observe(request: web.Request, handler: Handler) -> web.StreamResponse:
     finally:
         route, elapsed = _route(request), time.monotonic() - started
         metrics.http_requests.labels(request.method, route, str(status)).inc()
+        telemetry.record("http_requests", a=telemetry.area(route), b=telemetry.status_class(status))
         if status != 101:  # a WebSocket lasts as long as its call
             metrics.http_seconds.labels(route).observe(elapsed)
         level = logging.DEBUG if route in {"/healthz", "/readyz", "/metrics"} else logging.INFO

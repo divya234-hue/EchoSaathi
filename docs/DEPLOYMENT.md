@@ -196,6 +196,13 @@ project. Backups contain conversations, so encrypt them and limit access.
   signals: `stt_connects_total` by outcome, `tts_requests_total`,
   `tts_first_audio_seconds`, `circuit_open`, `ws_connections`,
   `ws_rejected_total`, `phone_calls_total` and `http_requests_total` by status.
+  Added for the engineering dashboard: `llm_purpose_seconds` and
+  `llm_purpose_tokens_total` (by purpose), `reply_wait_seconds`,
+  `reply_first_audio_seconds`, `suggestion_seconds`, `suggestions_total`,
+  `ws_closes_total`, `ws_messages_total`, `call_events_total`,
+  `stt_reconnects_total`, `stt_sessions_active` and `exotel_hangups_total`.
+  Their definitions are in
+  [AI_ENGINEERING_UPGRADE_PLAN.md](AI_ENGINEERING_UPGRADE_PLAN.md#4-metrics-definitions-and-schema).
 - Logs are JSON on standard output in production. Join entries by `request_id`
   or `connection_id`. No dashboards or alerts are provided.
 

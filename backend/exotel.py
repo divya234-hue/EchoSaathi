@@ -45,7 +45,7 @@ import chips
 import tts
 from app.api.security import bearer_token
 from app.context import CONTEXT, Context
-from app.core import metrics
+from app.core import metrics, telemetry
 from app.core.config import ExotelConfig
 from app.core.logging import connection_id
 from app.core.resilience import backoff
@@ -473,6 +473,7 @@ class CarrierCall:
         acknowledged = False
         if request is None:
             log.warning("carrier.hangup_not_configured")
+            telemetry.record("exotel_hangups", a="skipped")
         else:
             try:
                 status = await asyncio.to_thread(_post_hangup, *request)
@@ -481,6 +482,9 @@ class CarrierCall:
             except requests.RequestException as exc:
                 log.warning("carrier.hangup_failed",
                             extra={"error": type(exc).__name__})
+            outcome = "ok" if acknowledged else "failed"
+            telemetry.record("exotel_hangups", a=outcome)
+            telemetry.record("provider_requests", a="exotel", b=outcome)
         await self.close(reason)
         return acknowledged
 

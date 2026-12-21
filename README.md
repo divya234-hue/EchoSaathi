@@ -443,7 +443,7 @@ bun run build
 
 | Suite | Result |
 |---|---|
-| Backend | 347 tests: 346 passed, 1 skipped (the live API test); 90% of statements covered, excluding manual tools |
+| Backend | 375 tests: 374 passed, 1 skipped (the live API test); 91% of statements covered, excluding manual tools |
 | Frontend | 47 tests passed |
 
 A load test with 50 simultaneous simulated calls on one development machine had no errors. It excludes real provider delays. Methods, figures and what was **not** tested, including real provider and phone calls since the latest changes, are in [docs/TESTING.md](docs/TESTING.md).

@@ -4,8 +4,8 @@ Plan for two features: an **AI engineering dashboard** and **real-time translati
 It was written on 21 December 2026 from commit `c25ea93`. Nothing in the
 application was changed to write it.
 
-Status: **proposal, waiting for approval.** Section 11 lists the decisions needed
-before phase 1.
+Status: **approved on 21 December 2026, with the decisions in
+[section 12](#12-decisions-and-progress). Phase 1 is done; phase 2 waits for review.**
 
 ## Contents
 
@@ -20,6 +20,7 @@ before phase 1.
 9. [Test plan](#9-test-plan)
 10. [Phases](#10-phases)
 11. [Risks, breaking changes and open questions](#11-risks-breaking-changes-and-open-questions)
+12. [Decisions and progress](#12-decisions-and-progress)
 
 ---
 
@@ -477,3 +478,53 @@ from the first day the feature exists.
 already measured), then 6 (evaluation before any pair is called supported), then
 7. Phases 1 and 4 can be built in parallel if needed, since they touch different
 parts of `call.py` only lightly.
+
+---
+
+## 12. Decisions and progress
+
+### Decisions (21 December 2026)
+
+| Question | Decision |
+|---|---|
+| Translation | The other person's words into the interface language by default, or a separately chosen reading language. Typed replies optionally, always shown for review and editing, never spoken without approval. The original always stays |
+| Dashboard | Administrators only, enforced by the server |
+| Metrics | Stored in the database for 14 days, deleted automatically. No text, user ids, conversation ids or language labels in stored dimensions. Measuring must not affect calls |
+| Provider | The existing language model, behind a provider interface, with its own breaker, timeout and concurrency limit. Off by default. Its data-handling terms must be checked before real sensitive conversations are sent. Quality not assumed until evaluated |
+| Languages | Only verified languages are enabled. No live provider checks without approval |
+| Evaluation | Framework first. Hindi↔English when native-speaker references exist; Bengali and Marathi only after native review. No invented references or scores |
+| Extras | Translations saved only when history is on. Meanings of suggested replies in the reading language |
+
+### Phase 1: instrumentation (done, 21 December 2026)
+
+`backend/app/core/telemetry.py` keeps every series per minute in memory for 24
+hours, with the dimension values fixed in code. Recording never raises and never
+waits, and it is thread-safe. Each series with a Prometheus twin updates both.
+Nothing is stored in the database yet, and no frontend or schema file changed.
+
+| Metric (section 4) | Series | Recorded in |
+|---|---|---|
+| M1, M2 | `stt_reported_latency`, `stt_segment` | `Call.on_transcript` |
+| M4 | `llm_latency` (purpose × ok, failed, timeout), `llm_tokens` | `ChatClient.ask` |
+| M5 | `tts_first_audio` | `Call._reply` |
+| M6, M7 | `reply_wait`, `reply_first_audio` (page, phone, speaker × cached, uncached) | `Call.queue_reply`, `Call._reply` |
+| M8 | `suggestion_latency`, `suggestions` (ok, empty, failed, timeout, cancelled) | `Call._suggest` |
+| M10 | `provider_requests` (stt, tts, exotel, llm.suggest, llm.summary × outcome) | `stt.py`, `Call._reply`, `chat.py`, `exotel.py` |
+| M11 | `ws_closes` (normal, server, abnormal); refusals as `http_requests` in area `ws` with 4xx | `handler.py`, middleware |
+| M12 | `stt_reconnects`, `provider_requests` for `stt` | `stt.py` |
+| M13 | `http_requests` (area × status class), `ws_messages` (type), `call_events` | Middleware, `handler.py`, `call.py` |
+| M14 | `pages_open`, `stt_sessions`, `phone_calls_active` (latest and peak per minute) | `registry.py`, `stt.py` |
+
+Differences from the plan:
+
+- **Breakers.** Suggestions and summaries still share the existing `llm` breaker, so
+  `circuit_open{provider="llm"}` keeps its meaning. Translation gets its own breaker
+  in phase 4.
+- **M7** adds the provider's own time to first audio to the waiting time. On a phone
+  call it measures the reply's first audio; a short acknowledgement that may play
+  before it is not counted.
+- **Who closed a connection** is recorded by `Call.disconnect`. The close code cannot
+  tell, because after the server closes it holds the code the page answered with.
+- **Exotel hang-ups** count as `skipped` when hang-up is not configured.
+
+Not measured yet: M3, M9 and M16 (translation, phase 4) and M15 (evaluation, phase 6).

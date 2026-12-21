@@ -42,6 +42,7 @@ TEST_DATABASE_URL=postgresql+asyncpg://postgres:test@localhost:5432/test \
 | Providers | `platform/test_providers.py`, `test_llm.py`, `test_tts.py`, `test_tts_stream.py` | Timeouts, retries, circuit breaker, cancellation, cache |
 | Phone calls | `platform/test_carrier.py`, `test_exotel.py` | Routing by number, timeouts, hangup, masked numbers |
 | Call privacy | `platform/test_call_privacy.py` | No call record while history is off, including changes during a call and a slow hangup; owners, earlier records, account deletion |
+| Measurements | `test_telemetry.py`, `platform/test_instrumentation.py` | Percentiles, fixed dimension values, thread safety, timing of replies and suggestions, how connections end, no personal data in measurements |
 | Platform | `platform/test_platform.py` | Settings, log redaction, headers, migrations, health, metrics |
 | Web app | `web/src/test/` | Token refresh, reconnection, sign-in errors, reply states, microphone pause, navigation, settings, dashboard search, paging, deletion and failures |
 
@@ -52,6 +53,7 @@ Run on 20 December 2026.
 | Check | Result |
 |---|---|
 | Backend, Windows 11, Python 3.14.10 | 347 tests: 346 passed, 1 skipped (the live API test); two runs in a row |
+| Backend after engineering phase 1, 21 December 2026, Windows 11 | 375 tests: 374 passed, 1 skipped; 91% of statements covered. Not yet repeated on Linux or PostgreSQL |
 | Backend, Linux container | The same 347 tests, two runs, same result |
 | Backend, PostgreSQL 17 | 112 platform tests passed; migrations match the models |
 | Statement coverage | 90% (63% before the upgrade, including the command-line tools that are now left out) |
