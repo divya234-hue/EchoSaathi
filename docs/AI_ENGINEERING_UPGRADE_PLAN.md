@@ -605,3 +605,45 @@ its own warning. Running two copies of the backend can still lose counts.
 
 Not verified: PostgreSQL, again. No server and no running Docker engine were
 available, so the private test database setup and the queries are untested there.
+
+### Phase 3: engineering metrics dashboard (done, 21 December 2026)
+
+The page is `#/metrics` (`web/src/pages/metrics/`), described in
+[FRONTEND.md](FRONTEND.md#engineering-metrics-page). It reads only
+`GET /api/admin/metrics` and `GET /api/admin/metrics/series`; no backend file
+changed.
+
+Differences from sections 2, 3 and 10:
+
+- **Address and files.** `#/metrics` rather than `#/engineering`, to match the menu
+  label and the API. The page is in `pages/metrics/`, and the chart sits beside it
+  rather than in `components/ui/`, because nothing else uses it.
+- **Language.** The page is in English only (`lang="en"`); only its menu label is
+  translated. The plan's "four languages" test applies to the menu label only.
+- **Saving health.** Failed saves, task restarts and the last save were added to
+  the overview afterwards, as a `persistence` block (below).
+
+Verified: 70 web tests, lint, types and production build; axe-core in Microsoft
+Edge at four widths, three themes and 200% text with no violations; the server's
+403 to a normal user. Not verified: screen readers, Safari, Firefox, physical phones,
+and PostgreSQL (still required before staging).
+
+### Phase 3 addition: saving health in the API (21 December 2026)
+
+`GET /api/admin/metrics` has a new `persistence` block, documented in
+[DEPLOYMENT.md](DEPLOYMENT.md#metrics-history), with failed saves by stage, task
+restarts by worker and the last successful save. All earlier fields are unchanged;
+the series endpoint is unchanged.
+
+- **Source.** The existing Prometheus series, read through `prometheus_client`'s
+  public `collect()`. No new counter, and no change to metric names or labels.
+- **Semantics.** Process-lifetime counts with `"scope": "process"` and the process
+  start time. Prometheus keeps no history, so a count for a window cannot be
+  given honestly; the answer is the same for every window.
+- **Unknown values.** `last_saved_at` is `null` before the first save. When the
+  database cannot be read, the overview answers 503 as before, so the block is not
+  shown then; Prometheus still has it.
+- **Cost.** Reading the block is synchronous, without I/O or the lock.
+
+Tests: `backend/tests/platform/test_metrics_persistence.py` and the web tests for
+the page. Not verified: PostgreSQL.

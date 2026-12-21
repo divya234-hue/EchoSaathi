@@ -40,6 +40,78 @@ export type Filters = { q: string; from: string; to: string };
 
 export type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 
+/** The windows `/api/admin/metrics` accepts. */
+export const METRIC_WINDOWS = ["1h", "6h", "24h", "7d", "14d"] as const;
+export type MetricWindow = (typeof METRIC_WINDOWS)[number];
+export type MetricKind = "counter" | "timing" | "gauge";
+
+/** Fields every metrics answer shares. Times are UTC ISO strings. */
+export type MetricsMeta = {
+  window: MetricWindow;
+  from: string;
+  to: string;
+  generated_at: string;
+  /** Minutes held only in the server's memory, not yet in the database. */
+  unsaved_minutes: number;
+  /** Minutes dropped since the server started, because saving fell 12 hours behind. */
+  dropped_minutes: number;
+  precision: string;
+};
+
+/** Which fields are present follows the series' kind; null means not enough data. */
+export type MetricValues = {
+  count?: number;
+  avg_ms?: number | null;
+  max_ms?: number | null;
+  p50_ms?: number | null;
+  p95_ms?: number | null;
+  peak?: number | null;
+  average?: number | null;
+};
+
+export type MetricGroup = { a: string; b: string } & MetricValues;
+
+export type MetricSeriesSummary = {
+  name: string;
+  kind: MetricKind;
+  help: string;
+  /** Gauges only: the level now. */
+  current?: number;
+  groups: MetricGroup[];
+};
+
+/**
+ * How saving has gone since the server process started. Counts are for the
+ * process, never for the window, and start again at 0 after a restart.
+ */
+export type MetricsPersistence = {
+  scope: "process";
+  process_started_at: string;
+  /** False when this server keeps no metrics history at all. */
+  database: boolean;
+  save_failures: { save: number; retention: number; shutdown: number };
+  worker_restarts: { sampler: number; saver: number };
+  /** Null until the first successful save in this process. */
+  last_saved_at: string | null;
+};
+
+export type MetricsOverview = MetricsMeta & {
+  series: MetricSeriesSummary[];
+  /** Absent from servers older than this field. */
+  persistence?: MetricsPersistence;
+};
+
+export type MetricPoint = { start: string } & MetricValues;
+
+export type MetricSeries = MetricsMeta & {
+  name: string;
+  kind: MetricKind;
+  a: string;
+  b: string;
+  step_minutes: number;
+  points: MetricPoint[];
+};
+
 type Session = { access_token: string; expires_in: number; user: User };
 
 /** `status` 0 means the server could not be reached. */
@@ -178,6 +250,14 @@ export const api = {
     authorised<ConversationDetail>("GET", `/api/conversations/${encodeURIComponent(id)}`),
   deleteConversation: (id: string) =>
     authorised<void>("DELETE", `/api/conversations/${encodeURIComponent(id)}`),
+  /** Administrators only; the server answers 403 to anyone else. */
+  metrics: (window: MetricWindow) =>
+    authorised<MetricsOverview>("GET", `/api/admin/metrics?window=${window}`),
+  metricSeries: (name: string, window: MetricWindow, a = "", b = "") =>
+    authorised<MetricSeries>(
+      "GET",
+      `/api/admin/metrics/series?${new URLSearchParams({ name, window, a, b })}`,
+    ),
   phoneCalls: (offset: number) =>
     authorised<Page<PhoneCall>>("GET", `/api/phone-calls?limit=20&offset=${offset}`),
 };

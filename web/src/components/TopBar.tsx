@@ -31,6 +31,9 @@ export function TopBar({
     { page: "dashboard", href: "#/dashboard", icon: "list", text: m.history.title },
     { page: "settings", href: "#/settings", icon: "sliders", text: m.settings.title },
   ];
+  // Only a convenience: the server refuses metrics to everyone but administrators.
+  if (user?.role === "admin")
+    links.push({ page: "metrics", href: "#/metrics", icon: "chart", text: m.nav.metrics });
   return (
     <header className="shell-header">
       <button
@@ -139,6 +142,17 @@ function AccountMenu({
             <Icon name="sliders" />
             {m.settings.title}
           </a>
+          {user.role === "admin" && (
+            <a
+              className="option"
+              href="#/metrics"
+              aria-current={page === "metrics" ? "page" : undefined}
+              onClick={close}
+            >
+              <Icon name="chart" />
+              {m.nav.metrics}
+            </a>
+          )}
           <button
             type="button"
             className="option"

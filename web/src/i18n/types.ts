@@ -98,6 +98,7 @@ export type Messages = {
     label: string;
     call: string;
     live: string;
+    metrics: string;
   };
   actions: {
     cancel: string;

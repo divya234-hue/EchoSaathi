@@ -1,6 +1,12 @@
 """Prometheus metrics. Labels are small fixed sets: never a user, path or message."""
 
+import time
+
 from prometheus_client import Counter, Gauge, Histogram
+
+# Every counter below starts at zero with the process, so a count read from one
+# covers the time since then, not a chosen window.
+PROCESS_STARTED_AT = time.time()
 
 _LATENCY = (0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 15, 30)
 
@@ -51,8 +57,9 @@ exotel_hangups = Counter("exotel_hangups_total", "Phone hang-up requests", ["out
 metrics_save_failures = Counter(
     "metrics_save_failures_total",
     "Failed attempts to save metric minutes or delete expired ones",
-    ["stage"],  # save, retention, shutdown
+    ["stage"],  # SAVE_STAGES
 )
+SAVE_STAGES = ("save", "retention", "shutdown")
 metrics_unsaved_minutes = Gauge(
     "metrics_unsaved_minutes", "Metric minutes held only in memory, not yet saved"
 )
@@ -65,5 +72,6 @@ metrics_last_save = Gauge(
 metrics_worker_restarts = Counter(
     "metrics_worker_restarts_total",
     "Metrics background tasks restarted after an unexpected error",
-    ["worker"],  # sampler, saver
+    ["worker"],  # METRICS_WORKERS
 )
+METRICS_WORKERS = ("sampler", "saver")

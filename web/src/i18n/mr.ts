@@ -121,6 +121,7 @@ export const mr: Messages = {
     label: "मुख्य मेनू",
     call: "लाइव्ह कॉल",
     live: "कॉल सुरू आहे",
+    metrics: "मेट्रिक्स",
   },
   actions: {
     cancel: "रद्द करा",

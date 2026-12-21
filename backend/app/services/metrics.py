@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from prometheus_client import Counter, Gauge
 from sqlalchemy import RowMapping, and_, bindparam, delete, func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -563,7 +564,12 @@ class MetricsHistory:
                 entry["current"] = self.store.current(name)
             entry["groups"] = groups
             series.append(entry)
-        return {"window": window, **self._meta(since, now, held), "series": series}
+        return {
+            "window": window,
+            **self._meta(since, now, held),
+            "persistence": self.persistence(),
+            "series": series,
+        }
 
     async def series(self, name: str, window: str, a: str = "", b: str = "") -> dict[str, Any]:
         """One series over the window as evenly spaced points, all dimensions added up
@@ -600,6 +606,26 @@ class MetricsHistory:
             ],
         }
 
+    def persistence(self) -> dict[str, Any]:
+        """How saving has gone since this process started, from the Prometheus series.
+
+        These are process-lifetime counts, not counts for a window: Prometheus keeps
+        no history, and a restart sets them back to zero. `scope` and
+        `process_started_at` say so in the answer itself.
+        """
+        last_saved = _gauge_value(metrics.metrics_last_save)
+        return {
+            "scope": "process",
+            "process_started_at": _iso_seconds(metrics.PROCESS_STARTED_AT),
+            "database": self.database is not None,
+            "save_failures": _counts(metrics.metrics_save_failures, "stage", metrics.SAVE_STAGES),
+            "worker_restarts": _counts(
+                metrics.metrics_worker_restarts, "worker", metrics.METRICS_WORKERS
+            ),
+            # Never set means never saved in this process; 0 is the gauge's start value.
+            "last_saved_at": _iso_seconds(last_saved) if last_saved else None,
+        }
+
     def _meta(self, since: int, now: int, held: list[tuple[int, Minute]]) -> dict[str, Any]:
         return {
             "from": _iso(since),
@@ -609,6 +635,29 @@ class MetricsHistory:
             "dropped_minutes": self.store.dropped_minutes,
             "precision": PRECISION,
         }
+
+
+def _counts(counter: Counter, label: str, values: Iterable[str]) -> dict[str, int]:
+    """A labelled counter's totals, through prometheus_client's public `collect()`.
+
+    Every declared label value is present, at 0 until it first counts.
+    """
+    found = dict.fromkeys(values, 0)
+    for family in counter.collect():
+        for sample in family.samples:
+            value = sample.labels.get(label)
+            if sample.name.endswith("_total") and value in found:
+                found[value] = int(sample.value)
+    return found
+
+
+def _gauge_value(gauge: Gauge) -> float:
+    return next((s.value for family in gauge.collect() for s in family.samples), 0.0)
+
+
+def _iso_seconds(timestamp: float) -> str:
+    moment = datetime.fromtimestamp(timestamp, UTC).replace(microsecond=0)
+    return moment.isoformat().replace("+00:00", "Z")
 
 
 def _iso_now() -> str:

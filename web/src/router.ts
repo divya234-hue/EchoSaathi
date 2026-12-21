@@ -7,14 +7,15 @@ import { useSyncExternalStore } from "react";
 export type Route =
   | { page: "call" }
   | { page: "dashboard"; id?: string }
-  | { page: "settings" };
+  | { page: "settings" }
+  | { page: "metrics" };
 
 export function parseRoute(hash: string): Route {
   const [page, id] = hash.replace(/^#\/?/, "").split("/");
   // `history` was this page's first address.
   if (page === "dashboard" || page === "history")
     return id ? { page: "dashboard", id } : { page: "dashboard" };
-  if (page === "settings") return { page };
+  if (page === "settings" || page === "metrics") return { page };
   return { page: "call" };
 }
 

@@ -121,6 +121,7 @@ export const en: Messages = {
     label: "Main menu",
     call: "Live call",
     live: "call in progress",
+    metrics: "Metrics",
   },
   actions: {
     cancel: "Cancel",

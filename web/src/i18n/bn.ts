@@ -121,6 +121,7 @@ export const bn: Messages = {
     label: "প্রধান মেনু",
     call: "লাইভ কল",
     live: "কল চলছে",
+    metrics: "মেট্রিক্স",
   },
   actions: {
     cancel: "বাতিল করুন",

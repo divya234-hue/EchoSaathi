@@ -6,6 +6,7 @@ import { Onboarding } from "./components/Onboarding";
 import { TopBar } from "./components/TopBar";
 import { useI18n } from "./i18n";
 import { Dashboard } from "./pages/Dashboard";
+import { Metrics } from "./pages/metrics/Metrics";
 import { Settings } from "./pages/Settings";
 import { SignIn } from "./pages/SignIn";
 import { type Route, useRoute } from "./router";
@@ -42,7 +43,12 @@ function Shell({ user, route }: { user: User | null; route: Route }) {
   const { page } = route;
   const id = route.page === "dashboard" ? route.id : undefined;
 
-  const title = { call: m.nav.call, dashboard: m.history.title, settings: m.settings.title }[page];
+  const title = {
+    call: m.nav.call,
+    dashboard: m.history.title,
+    settings: m.settings.title,
+    metrics: m.nav.metrics,
+  }[page];
   useEffect(() => {
     document.title = `${id ? m.history.conversation : title} – EchoSaathi`;
   }, [title, id, m]);
@@ -62,6 +68,7 @@ function Shell({ user, route }: { user: User | null; route: Route }) {
         <App getTicket={user ? api.ticket : null} covered={page !== "call"} onLive={setLive} />
         {user && page === "dashboard" && <Dashboard user={user} id={id} />}
         {user && page === "settings" && <Settings user={user} />}
+        {user && page === "metrics" && <Metrics user={user} />}
       </div>
       {tour && <Onboarding onClose={() => setTour(false)} />}
     </div>

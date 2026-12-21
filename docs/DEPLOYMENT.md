@@ -302,6 +302,39 @@ has fewer than 20 values. Gauge `average` is the mean of the level at the end of
 each minute. An unknown window, series or dimension value is refused with 422. If
 the database cannot be read the answer is 503 `metrics_unavailable`.
 
+The overview also has a `persistence` block: how saving has gone **since this
+server process started**. It is read from the Prometheus series in the table under
+"Watching it", so the two always agree.
+
+```json
+"persistence": {
+  "scope": "process",
+  "process_started_at": "2026-12-21T06:00:12Z",
+  "database": true,
+  "save_failures": {"save": 3, "retention": 0, "shutdown": 0},
+  "worker_restarts": {"sampler": 0, "saver": 1},
+  "last_saved_at": "2026-12-21T09:58:02Z"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `scope` | Always `process`. The counts are not for the requested window: they are the same for every window, and start again at 0 when the server restarts |
+| `process_started_at` | When this server process started, in UTC |
+| `database` | False when the server keeps no metrics history at all |
+| `save_failures` | Failed attempts by stage: `save` (saving minutes), `retention` (deleting expired ones), `shutdown` (the final save while stopping). A `shutdown` failure happens as the process ends, so in practice only its log line and the Prometheus scrape before exit show it |
+| `worker_restarts` | Background tasks restarted after an unexpected error: `sampler` (gauges) and `saver` |
+| `last_saved_at` | The last time a chunk of minutes was saved, in UTC, to the second. `null` until the first save in this process. A failed save leaves it unchanged, so it grows old while saving is stuck; with saving every minute, anything older than about 5 minutes means trouble |
+
+When the database cannot be read at all, the overview answers 503 and this block
+is not shown; Prometheus still has the same figures.
+
+**In the web app.** Administrators see **Metrics** in the menu (`#/metrics`). The
+page reads the two endpoints above, refreshes every minute while it is open, and
+warns when minutes were dropped, saving is behind, or nothing has been saved for
+over 5 minutes. It shows failed saves, task restarts and the last save from the
+`persistence` block, labelled as counts since the server started.
+
 **Recovery.** The history is not needed to run. If the tables are damaged, stop
 the server, empty or drop and recreate them (`alembic downgrade 0001` then
 `alembic upgrade head`; this deletes only the metric tables), and start it again.

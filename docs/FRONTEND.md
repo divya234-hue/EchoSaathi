@@ -124,6 +124,7 @@ A new theme is one block in `tokens.css` and one row in `theme.tsx`.
 | `ui/Popover` | Menus: closes with Escape, a click outside or leaving it |
 | `ui/Switch`, `ui/Icon` | On/off settings; icons |
 | `TopBar`, `Page`, `Brand`, `Preferences` | App frame, page heading, language and theme |
+| `pages/metrics/Chart` | SVG line chart with a text alternative and a table of its numbers; no chart library |
 
 ### Screens
 
@@ -134,6 +135,25 @@ A new theme is one block in `tokens.css` and one row in `theme.tsx`.
 | 900 px and wider | Sign-in in two columns |
 | 960 px and wider | Transcript and replies side by side |
 | 460 px high or less | Compact bars, so the reply box stays reachable |
+
+### Engineering metrics page
+
+`#/metrics`, for administrators (`web/src/pages/metrics/`). The menu shows it only to
+them, but that is a convenience: the server refuses everyone else, and the page
+stops asking once it gets a 403. It is in English only, marked `lang="en"`, because
+its terms come from the server's series; only the menu label is translated.
+
+| Part | What it shows |
+|---|---|
+| Overview | Speech-to-text sessions and open pages now, with the window's peak; language model and speech synthesis requests; provider failures and their share; unsaved metric minutes; the last successful save, as minutes ago by the server's clock, marked when it is over 5 minutes old |
+| Performance | Count, average, p50, p95 and maximum for speech-to-text, first audio, reply queue wait and transcript to suggestions, and for the language model by purpose and outcome; a latency chart (average and p95) for any of them |
+| Reliability | Provider requests by outcome, with a chart of served against failed for one provider; how page connections ended; unsaved and dropped minutes, failed saves and deletions, and task restarts, labelled as counts since the server started |
+
+Rules it follows: a missing series or field reads "Not available" or "–", never 0;
+percentiles are blank below 20 values, with the reason for screen readers; figures
+from one window are never shown under another; a failed refresh keeps the last
+figures and says when they are from. Charts are an image with a summary, plus a
+"Show the numbers" table. Wide tables scroll inside a focusable, named frame.
 
 ## 4. The live call
 
@@ -174,9 +194,9 @@ problems, and no screen reader or person who depends on one has tried the app.
 
 ## 6. Tests and what is missing
 
-`web/src/test/` has 47 tests: run `bun run test`. They cover sign-in errors, reply
+`web/src/test/` has 73 tests: run `bun run test`. They cover sign-in errors, reply
 states, pausing, reconnection, following the transcript, the summary, navigation,
-dialogs, filters and paging. Layout, contrast and focus rings need a real browser and
+dialogs, filters, paging and the engineering metrics page. Layout, contrast and focus rings need a real browser and
 were checked with temporary scripts that are not in the repository.
 
 Still missing:
