@@ -155,7 +155,7 @@ class OperationsTest(AppTest):
     async def test_readiness_checks_the_schema_is_migrated(self):
         response = await self.client.get("/readyz")
         self.assertEqual(await response.json(), {"status": "ok", "database": "ok", "schema": "ok"})
-        self.assertEqual(await self.context.accounts.database.schema_revision(), "0002")
+        self.assertEqual(await self.context.accounts.database.schema_revision(), "0003")
 
         # The code expects a newer migration than the database has.
         with (
@@ -169,7 +169,7 @@ class OperationsTest(AppTest):
             json.loads(body), {"status": "unavailable", "database": "ok", "schema": "outdated"}
         )
         self.assertNotIn("9999", body)  # revisions go to the log only
-        self.assertNotIn("0002", body)
+        self.assertNotIn("0003", body)
         self.assertIn("readiness.schema_outdated", logs.output[0])
 
         # Never migrated at all.
@@ -191,7 +191,7 @@ class OperationsTest(AppTest):
                 await empty.close()
 
     def test_the_expected_revision_is_the_newest_migration(self):
-        self.assertEqual(expected_revision(), "0002")
+        self.assertEqual(expected_revision(), "0003")
 
     async def test_metrics_need_their_token_and_hold_no_paths(self):
         await self.client.get("/exotel/ws/some-guess")

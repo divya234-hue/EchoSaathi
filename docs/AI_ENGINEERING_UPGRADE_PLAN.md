@@ -66,7 +66,7 @@ stores them.
 | Fixed phrases (`chips.py`) | en, hi, bn, mr, gu, pa, or, ta, te, kn, ml | 11 entries, one more than the 10 above, so one of them is not a Prisma language |
 | Language model prompt (`llm.py`) | The same 11 | No quality check per language |
 | Interface | en, hi, bn, mr | `web/src/i18n` |
-| Translation | **None.** Gnani's notes say Prisma does not translate | `docs/API-NOTES.md` |
+| Translation | Before phase 4: **none**; Gnani's notes say Prisma does not translate. Since phase 4: en↔hi on the server, off by default, **quality not reviewed** | `docs/API-NOTES.md`; `app/core/languages.py` |
 
 Detection is not reliable between close languages: a Bengali line was detected as
 `mr-IN` in one of two runs (`docs/LLM-NOTES.md`).
@@ -310,9 +310,11 @@ to show the effect (section 9).
 
 ### 5.8 History
 
-Phase 4 saves nothing new. If wanted later (phase 6), `messages` gets a nullable
-`translation` and `translation_lang`, filled only when history is on, and deleted
-with the conversation like everything else.
+Changed in phase 4, at the owner's request: when history is on, the original and
+its translation are both kept. Migration `0003` adds nullable `messages.translation`
+and `messages.translation_lang`, filled only for a translated line of a user who
+keeps history, and deleted with the conversation like everything else. With history
+off, neither is stored.
 
 ---
 
@@ -416,7 +418,7 @@ stays off by default until phase 6.
 | **1 Instrumentation** | `telemetry.py`; M4, M6–M8, M10–M14; separate breakers; new Prometheus series | No | No |
 | **2 Metrics API and storage** | `metric_minutes` migration, rollup and retention tasks, admin endpoints | Yes, one new table | No |
 | **3 Engineering dashboard** | `#/engineering` page: latency, providers, sessions, socket failures; SVG charts | No | Administrators |
-| **4 Translation backend** | Provider protocol, model translator, per-call queue, messages, M3, M9, M16 | No | No (off by default) |
+| **4 Translation backend** | Provider protocol, model translator, per-call queue, messages, M3, M9, M16 | Yes, two nullable columns (changed from "No", see 5.8) | No (off by default) |
 | **5 Translation interface** | Settings, translated lines, retry, reply preview | No | Yes, when enabled |
 | **6 Evaluation** | chrF harness, reference sets, report on the dashboard; optional saved translations | Optional | Administrators |
 | **7 Load and release check** | Load test with translation, browser checks, docs, D-019 and D-020 | No | — |
@@ -661,8 +663,8 @@ The read-only audit of phase 3 found two medium issues and several low ones.
 - **M2, no warning when the database is down.** The page cannot load during an
   outage, so the warning has to come from outside it. Alert rules and a scrape
   job are in `deploy/prometheus`: save failures, backlog growth, a stale or missing
-  save, dropped minutes, task restarts and the scrape itself. They are examples:
-  not deployed, and not run through `promtool`.
+  save, dropped minutes, task restarts and the scrape itself. They are examples,
+  not deployed anywhere real.
 - **Fewer requests.** The series endpoint accepts comma lists in `a` and `b` and
   adds the values up (backward compatible: one value works as before). The
   provider chart makes 2 requests instead of 5, so each refresh makes 4 instead
@@ -685,3 +687,61 @@ The read-only audit of phase 3 found two medium issues and several low ones.
 
 Not verified: PostgreSQL (no server, binaries or Docker engine available), a real
 container stop, and the alert rules in a running Prometheus.
+
+### Pre-staging verification (21 December 2026)
+
+- **PostgreSQL 17.12** in Docker: migrations up and down, schema identical to the
+  models, the platform suite passing twice, and new PostgreSQL-only tests for query
+  cancellation, pool recovery and a lock-blocked save.
+- **Container stop:** three runs of about 1 second, exit 0, every pending minute
+  saved; with the database paused, 13 seconds and the loss logged.
+- **Alert rules:** `promtool` checks and unit tests pass; in a throwaway Prometheus
+  the save-failure and stale-save alerts fired during a paused database.
+- **Audit leftovers fixed:** the provider failure card now leaves skipped requests
+  out of its share, as the table does; a window longer than the retention says so
+  in `precision`.
+- **Left as they are:** no rate limit on the admin-only metrics routes; one log
+  line per dropped minute; a backwards clock step merging minutes; SQLite without
+  WAL (development only); the provider chart's two requests can fall a minute apart.
+
+### Phase 4: translation backend (done, 21 December 2026)
+
+Implemented, tested with stand-in providers only:
+
+- `app/core/languages.py`: the allowlist, English and Hindi only. Any other code in
+  `TRANSLATION_LANGUAGES` stops the server at startup.
+- `app/integrations/translation.py`: a `Translator` protocol and `ModelTranslator`,
+  which uses the existing chat model through `ChatClient` with its own
+  `CircuitBreaker("translate")`. Output checks: not empty, at most 3× the source
+  plus 20 characters, at least 60% of letters in the target script, not the source
+  unchanged, and the same numbers as the source (Devanagari digits included).
+  `ChatClient.ask_outcome` reports `ok`, `failed`, `timeout` or `breaker_open`;
+  `ask` is unchanged for existing callers.
+- `app/services/translation.py`: off unless `TRANSLATION_ENABLED=1`; its own thread
+  pool (`TRANSLATION_MAX_CONCURRENT`, default 4), never the 64 shared provider
+  threads; `busy` instead of queueing; a slot is freed when its thread ends;
+  timeout `TRANSLATION_TIMEOUT` (default 5 s) plus 0.5 s.
+- `app/websocket/translation.py`: per page, after `set_translation` only; at most
+  `TRANSLATION_PER_CALL` (default 2) in flight; a 256-entry cache per page; work
+  cancelled on end, new call, close and change of target; late results dropped.
+- WebSocket: optional `transcript.id`, `hello.translation`, client
+  `set_translation`, server `translation_state` and `translation`. Nothing changes
+  for a page that does not send `set_translation`.
+- History: migration `0003` (see 5.8).
+- Measurements: `translations` (outcome × reason) and `translation_latency` in the
+  admin metrics; `translations_total{outcome}` and `translation_seconds{outcome}` in
+  Prometheus; `set_translation` in `ws_messages`. No language, user or text.
+
+Differences from this plan: M3 is `translation_latency` (provider requests,
+uncached). M9 (display latency) is **not** measured separately. M16 is available
+only as the count of `failed`/`invalid` results, not split by check. Not included,
+as planned: any interface (phase 5), translating replies, `translate_line`.
+
+**Not verified:** translation quality (no native-speaker review, no reference
+set), behaviour and latency against the real provider (no live calls were made),
+and the provider's data-handling terms. Translation stays off by default.
+
+Tests: SQLite 555 run, 551 passed, 4 skipped, 93% coverage; PostgreSQL 17.12
+platform suite 263 passed; migrations up and down on PostgreSQL with no schema
+difference; web app 82 passed, lint and build clean.
+

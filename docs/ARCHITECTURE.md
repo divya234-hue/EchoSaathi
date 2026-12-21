@@ -147,8 +147,8 @@ One socket at `/ws`, JSON both ways. `web/src/types.ts` is the source of truth.
 
 | Direction | Message | Meaning |
 |---|---|---|
-| server | `hello` | model names, the call mode (`server` \| `talk`), microphone availability, voice mode and whether the stream is phone-line degraded |
-| server | `transcript` | one final caller sentence, with language and latency |
+| server | `hello` | model names, the call mode (`server` \| `talk`), microphone availability, voice mode, whether the stream is phone-line degraded, and `translation` (`available`, `enabled`, `target`, `languages`; older pages ignore it) |
+| server | `transcript` | one final caller sentence, with language, latency and an `id` that never repeats on this page (older pages ignore it) |
 | server | `suggest` | 3 reply chips in the caller's detected language: one direct answer, then "please repeat" and "a little slower". Absent when the model is unavailable or slow, so the page keeps its static chips |
 | server | `stt` | the speech-to-text connection is `reconnecting`, `ready` again, or `failed` after its retries |
 | server | `retry` | a segment was too short or too noisy to trust; the caller is asked to repeat |
@@ -161,11 +161,14 @@ One socket at `/ws`, JSON both ways. `web/src/types.ts` is the source of truth.
 | server | `audio` | talk mode: one base64 s16le chunk of the reply (16 kHz mono); `final: true` with empty data marks the end of the stream |
 | server | `carrier` | a real inbound call is live on this page (`from` is the masked last four digits) or has ended; while live, its audio is the capture source and the room microphone is closed |
 | server | `capture` | talk mode: `ready` once the Prisma session is open and the page may send frames; `stopped` after the call ends, so the page releases the microphone; `error` if Prisma could not open |
+| server | `translation_state` | the translation choice as the server applied it: `enabled` and `target`. Sent after every `set_translation`, also when it was refused |
+| server | `translation` | one transcript translated (`status: ok`, with `text`), or why not (`failed` or `skipped`, with a fixed `reason`); `line_id` is the transcript's `id`. The transcript itself is never changed. Only sent after the page asked with `set_translation` |
 | server | `error` | a failure with a stable `code` and text that is safe to show |
 | client | `reply` | speak this text down the line; an optional `id` stops a resent reply being spoken twice |
 | client | `start_capture` | talk mode's "Start listening" gesture: open the Prisma session, then answer `capture` |
 | client | `set_voice` | switch this call between `default` and `cloned`; the server answers with `voice` and `cloned_voice` |
 | client | `set_cloned_voice` | the demo toggle's older shape (#21); equivalent to `set_voice` |
+| client | `set_translation` | optional: translate this page's transcripts into `target` (`en` or `hi`), or stop with `enabled: false`. The server checks the language and that translation is switched on, then answers `translation_state` (and `error` with `translation_unavailable` or `unsupported_language` if refused) |
 | client | `set_phone_line` | switch the mic's phone-line transform for this call; answers `phone_line` |
 | client | `end_call` | end the call for real: tell the page to stop capturing (talk mode), close the microphone and the Prisma socket, then answer `summary`. Nothing that arrives afterwards is transcribed or spoken |
 | client | `new_call` | drop this session and start a fresh one with an empty transcript; server mode reopens the microphone, talk mode waits for a new `start_capture` gesture |

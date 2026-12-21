@@ -57,6 +57,9 @@ async def _lifecycle(app: web.Application) -> AsyncIterator[None]:
     await app[CONTEXT].metrics.start()
     yield
     await app[CONTEXT].cleanup.drain(CLEANUP_TIMEOUT_S)
+    translation = app[CONTEXT].translation
+    if translation is not None:
+        translation.close()  # does not wait for a provider still answering
     await app[CONTEXT].metrics.stop()  # saves what is left, before the database closes
     accounts = app[CONTEXT].accounts
     if accounts is not None:

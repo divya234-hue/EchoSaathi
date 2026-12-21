@@ -59,6 +59,15 @@ class SetClonedVoice(ClientMessage):
     enabled: bool = False
 
 
+class SetTranslation(ClientMessage):
+    """Translate this page's transcripts into `target`. Optional: older pages never send it."""
+
+    type: Literal["set_translation"]
+    enabled: bool = False
+    # A language code such as "en" or "hi-IN"; the server checks it is configured.
+    target: Annotated[str, Field(max_length=16)] | None = None
+
+
 _MODELS: dict[str, type[ClientMessage]] = {
     "reply": Reply,
     "end_call": EndCall,
@@ -67,6 +76,7 @@ _MODELS: dict[str, type[ClientMessage]] = {
     "set_voice": SetVoice,
     "set_phone_line": SetPhoneLine,
     "set_cloned_voice": SetClonedVoice,
+    "set_translation": SetTranslation,
 }
 
 

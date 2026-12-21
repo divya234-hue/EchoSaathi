@@ -71,7 +71,12 @@ class HistoryService:
                 summary=call.summary,
                 messages=[
                     Message(
-                        position=i, speaker=line["who"], text=line["text"], lang=line.get("lang")
+                        position=i,
+                        speaker=line["who"],
+                        text=line["text"],
+                        lang=line.get("lang"),
+                        translation=line.get("translation"),
+                        translation_lang=line.get("translation_lang"),
                     )
                     for i, line in enumerate(call.lines)
                 ],

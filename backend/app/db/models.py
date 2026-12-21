@@ -143,6 +143,9 @@ class Message(Base):
     speaker: Mapped[str] = mapped_column(String(8))
     text: Mapped[str] = mapped_column(Text)
     lang: Mapped[str | None] = mapped_column(String(16))
+    # Phase 4: the line translated for the user, kept beside the original.
+    translation: Mapped[str | None] = mapped_column(Text)
+    translation_lang: Mapped[str | None] = mapped_column(String(16))
 
 
 class PhoneCall(Base):

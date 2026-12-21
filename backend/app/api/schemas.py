@@ -115,6 +115,9 @@ class MessageOut(ResponseBody):
     speaker: str
     text: str
     lang: str | None
+    # Present only for a line that was translated during the call.
+    translation: str | None = None
+    translation_lang: str | None = None
 
 
 class ConversationOut(ResponseBody):

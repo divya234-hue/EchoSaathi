@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.core.env import BACKEND_DIR
+from app.core.languages import TRANSLATABLE
 
 Env = Mapping[str, str]
 
@@ -83,6 +84,15 @@ class Settings(BaseModel):
     # Days of per-minute metrics kept in the database for the admin metrics API.
     metrics_retention_days: int = Field(default=14, ge=1, le=90)
 
+    # Transcript translation (Phase 4). Off unless asked for: its quality has not
+    # been reviewed by native speakers, and it sends transcripts to the model provider.
+    translation_enabled: bool = False
+    translation_timeout_s: float = Field(default=5.0, gt=0, le=15)
+    # Requests in flight across the whole process; each holds one of its own threads.
+    translation_max_concurrent: int = Field(default=4, ge=1, le=16)
+    translation_per_call: int = Field(default=2, ge=1, le=4)
+    translation_languages: tuple[str, ...] = ("en", "hi")
+
     @property
     def production(self) -> bool:
         return self.environment == "production"
@@ -104,6 +114,13 @@ class Settings(BaseModel):
                 raise ValueError("AUTH_REQUIRED=0 is not allowed when APP_ENV=production")
             if self.database_url.startswith("sqlite"):
                 raise ValueError("DATABASE_URL must point to PostgreSQL when APP_ENV=production")
+        unknown = [code for code in self.translation_languages if code not in TRANSLATABLE]
+        if unknown or len(set(self.translation_languages)) != len(self.translation_languages):
+            # Names the allowed codes only: never echo what was configured.
+            allowed = ", ".join(TRANSLATABLE)
+            raise ValueError(f"TRANSLATION_LANGUAGES may only list: {allowed}")
+        if self.translation_enabled and len(self.translation_languages) < 2:
+            raise ValueError("TRANSLATION_LANGUAGES needs at least two languages")
         return self
 
     @classmethod
@@ -136,7 +153,16 @@ class Settings(BaseModel):
             ),
             "trust_proxy": _flag(env, "TRUST_PROXY", False),
             "metrics_token": env.get("METRICS_TOKEN", ""),
+            "translation_enabled": _flag(env, "TRANSLATION_ENABLED", False),
         }
+        if env.get("TRANSLATION_LANGUAGES"):
+            values["translation_languages"] = tuple(
+                code.strip().lower()
+                for code in env["TRANSLATION_LANGUAGES"].split(",")
+                if code.strip()
+            )
+        if env.get("TRANSLATION_TIMEOUT"):
+            values["translation_timeout_s"] = env["TRANSLATION_TIMEOUT"]
         for field in (
             "port",
             "log_level",
@@ -147,6 +173,8 @@ class Settings(BaseModel):
             "ws_max_session_s",
             "exotel_max_calls",
             "metrics_retention_days",
+            "translation_max_concurrent",
+            "translation_per_call",
         ):
             if env.get(field.upper()):
                 values[field] = env[field.upper()]

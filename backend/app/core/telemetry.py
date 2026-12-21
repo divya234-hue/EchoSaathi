@@ -55,9 +55,25 @@ MESSAGE_TYPES = (
     "set_voice",
     "set_phone_line",
     "set_cloned_voice",
+    "set_translation",
     "unknown",
     "invalid",
     "malformed",
+)
+# A translation that was sent: "ok", or why there is none. "skipped": not sent at all.
+TRANSLATION_OUTCOMES = ("ok", "failed", "timeout", "breaker_open", "skipped")
+# Why a translation failed ("provider", "invalid") or was skipped (the rest).
+# "none": it succeeded, timed out or met an open breaker; the outcome says it all.
+TRANSLATION_REASONS = (
+    "none",
+    "provider",
+    "invalid",
+    "empty",
+    "too_long",
+    "same_language",
+    "unsupported",
+    "unavailable",
+    "busy",
 )
 AREAS = ("api", "ws", "exotel", "health", "metrics", "static")
 STATUS_CLASSES = ("1xx", "2xx", "3xx", "4xx", "5xx")
@@ -169,6 +185,20 @@ SERIES: dict[str, Series] = {
         "Phone hang-up requests",
         ("ok", "failed", "skipped"),
         prometheus=_counter(metrics.exotel_hangups, 1),
+    ),
+    # Phase 4: transcript translation. No language, user or text, by design.
+    "translations": Series(
+        "counter",
+        "Transcript translations by outcome",
+        TRANSLATION_OUTCOMES,
+        TRANSLATION_REASONS,
+        _counter(metrics.translations, 1),
+    ),
+    "translation_latency": Series(
+        "timing",
+        "Translation request duration, retries included",
+        ("ok", "failed", "timeout"),
+        prometheus=_histogram(metrics.translation_seconds, 1),
     ),
     # M14
     "pages_open": Series("gauge", "Open page WebSockets"),

@@ -26,8 +26,17 @@ export type ServerMsg =
       cloned_voice?: boolean;
       /** Whether this server has a cloned voice to switch to. */
       cloned_voice_available?: boolean;
+      /** Transcript translation (phase 4). Absent on older servers. */
+      translation?: TranslationHello;
     }
-  | { type: "transcript"; text: string; lang: string | null; latency_ms: number }
+  | {
+      type: "transcript";
+      text: string;
+      lang: string | null;
+      latency_ms: number;
+      /** Names this line in a later `translation`. Absent on older servers. */
+      id?: number;
+    }
   | { type: "status"; state: "idle" | "listening" | "thinking" | "speaking" }
   | { type: "speak"; text: string; ttfa_ms: number; cached: boolean; lang?: string }
   | {
@@ -58,7 +67,42 @@ export type ServerMsg =
   | { type: "voice"; mode: VoiceMode }
   | { type: "phone_line"; enabled: boolean }
   | { type: "cloned_voice"; enabled: boolean }
+  /** The page's translation choice as the server applied it. */
+  | { type: "translation_state"; enabled: boolean; target: string | null }
+  /** One transcript line translated, or why it was not. The original is unchanged. */
+  | {
+      type: "translation";
+      line_id: number;
+      status: "ok" | "failed" | "skipped";
+      /** Only when `status` is "ok". */
+      text: string | null;
+      source_lang: string | null;
+      target_lang: string;
+      cached: boolean;
+      reason: TranslationReason | null;
+    }
   | { type: "error"; code?: string; message: string };
+
+export type TranslationHello = {
+  /** Switched on by the operator, with a provider configured. */
+  available: boolean;
+  enabled: boolean;
+  target: string | null;
+  /** Target languages the server accepts; empty when unavailable. */
+  languages: string[];
+};
+
+export type TranslationReason =
+  | "timeout"
+  | "breaker_open"
+  | "provider"
+  | "invalid"
+  | "empty"
+  | "too_long"
+  | "same_language"
+  | "unsupported"
+  | "unavailable"
+  | "busy";
 
 export type ClientMsg =
   /** `id` lets the server ignore a reply it has already spoken. */
@@ -68,7 +112,9 @@ export type ClientMsg =
   | { type: "start_capture" }
   | { type: "set_voice"; mode: VoiceMode }
   | { type: "set_phone_line"; enabled: boolean }
-  | { type: "set_cloned_voice"; enabled: boolean };
+  | { type: "set_cloned_voice"; enabled: boolean }
+  /** Optional (phase 4): translate transcripts into `target`; checked by the server. */
+  | { type: "set_translation"; enabled: boolean; target?: string | null };
 
 /** One entry of the conversation on screen. */
 export type Line = {

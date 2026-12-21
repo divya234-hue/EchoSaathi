@@ -1,0 +1,174 @@
+# promtool unit tests for echosaathi-metrics.rules.yml: each alert fires on the
+# series that should trip it, at the time its `for` allows, and stays quiet on a
+# healthy server. Run with:
+#   promtool test rules echosaathi-metrics.rules.test.yml
+rule_files:
+  - echosaathi-metrics.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # A healthy server: saving every minute, nothing failing. No alert at all.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="echosaathi", instance="app:8080"}'
+        values: '1x40'
+      - series: 'process_start_time_seconds{job="echosaathi", instance="app:8080"}'
+        values: '0x40'
+      - series: 'metrics_last_save_timestamp_seconds{job="echosaathi", instance="app:8080"}'
+        values: '60+60x40'   # saved a minute ago, every minute
+      - series: 'metrics_unsaved_minutes{job="echosaathi", instance="app:8080"}'
+        values: '2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2 3 2'
+      - series: 'metrics_save_failures_total{job="echosaathi", instance="app:8080", stage="save"}'
+        values: '0x40'
+      - series: 'metrics_save_failures_total{job="echosaathi", instance="app:8080", stage="retention"}'
+        values: '0x40'
+      - series: 'metrics_dropped_minutes_total{job="echosaathi", instance="app:8080"}'
+        values: '0x40'
+      - series: 'metrics_worker_restarts_total{job="echosaathi", instance="app:8080", worker="saver"}'
+        values: '0x40'
+    alert_rule_test:
+      - { eval_time: 40m, alertname: EchoSaathiScrapeDown }
+      - { eval_time: 40m, alertname: EchoSaathiScrapeMissing }
+      - { eval_time: 40m, alertname: EchoSaathiMetricsSaveFailing }
+      - { eval_time: 40m, alertname: EchoSaathiMetricsRetentionFailing }
+      - { eval_time: 40m, alertname: EchoSaathiMetricsBacklogGrowing }
+      - { eval_time: 40m, alertname: EchoSaathiMetricsBacklogCritical }
+      - { eval_time: 40m, alertname: EchoSaathiMetricsSaveStale }
+      - { eval_time: 40m, alertname: EchoSaathiMetricsNeverSaved }
+      - { eval_time: 40m, alertname: EchoSaathiMetricsMinutesDropped }
+      - { eval_time: 40m, alertname: EchoSaathiMetricsWorkerRestarting }
+
+  # The scrape fails: pending for 5 minutes, then firing.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="echosaathi", instance="app:8080"}'
+        values: '0x10'
+    alert_rule_test:
+      - { eval_time: 4m, alertname: EchoSaathiScrapeDown }
+      - eval_time: 6m
+        alertname: EchoSaathiScrapeDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: echosaathi, instance: "app:8080" }
+            exp_annotations:
+              summary: 'Prometheus cannot read /metrics from app:8080'
+              description: 'The server is down, or METRICS_TOKEN does not match the token Prometheus sends. None of the other alerts can fire while this is true.'
+
+  # No target configured at all.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="something-else", instance="x:1"}'
+        values: '1x20'
+    alert_rule_test:
+      - { eval_time: 10m, alertname: EchoSaathiScrapeMissing }
+      - eval_time: 16m
+        alertname: EchoSaathiScrapeMissing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: echosaathi }
+            exp_annotations:
+              summary: 'No EchoSaathi scrape target is configured'
+              description: 'The "echosaathi" job has no targets, so nothing is being watched.'
+
+  # The database is down: a failed save every minute, the backlog grows by one a
+  # minute, and the last save stops moving at minute 1.
+  - interval: 1m
+    input_series:
+      - series: 'metrics_save_failures_total{job="echosaathi", instance="app:8080", stage="save"}'
+        values: '0+1x400'
+      - series: 'metrics_unsaved_minutes{job="echosaathi", instance="app:8080"}'
+        values: '3+1x400'
+      - series: 'metrics_last_save_timestamp_seconds{job="echosaathi", instance="app:8080"}'
+        values: '60x400'
+    alert_rule_test:
+      # Two failures are not enough; three in 15 minutes are.
+      - { eval_time: 2m, alertname: EchoSaathiMetricsSaveFailing }
+      - eval_time: 5m
+        alertname: EchoSaathiMetricsSaveFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: echosaathi, instance: "app:8080", stage: save }
+            exp_annotations:
+              summary: 'Metric minutes are failing to save on app:8080'
+              description: '5 failed saves in 15 minutes. The minutes stay in memory and are saved when the database recovers. Look for metrics.save_failed in the log, and check /readyz.'
+      # Backlog over 10 from minute 8 (3 + 8 = 11); firing after 5 minutes more.
+      - { eval_time: 12m, alertname: EchoSaathiMetricsBacklogGrowing }
+      - eval_time: 13m
+        alertname: EchoSaathiMetricsBacklogGrowing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: echosaathi, instance: "app:8080" }
+            exp_annotations:
+              summary: '16 metric minutes are held only in memory on app:8080'
+              description: 'Normally 3 or less. A restart or crash now loses them.'
+      # Last save at t=60 s: older than 10 minutes once time passes 660 s.
+      - { eval_time: 10m, alertname: EchoSaathiMetricsSaveStale }
+      - eval_time: 12m
+        alertname: EchoSaathiMetricsSaveStale
+        exp_alerts:
+          - exp_labels: { severity: critical, job: echosaathi, instance: "app:8080" }
+            exp_annotations:
+              summary: 'No metric minutes saved for over 10 minutes on app:8080'
+              description: 'The history is going stale. Saves normally happen every minute.'
+      # Over 360 unsaved minutes at minute 358 (3 + 358 = 361).
+      - { eval_time: 357m, alertname: EchoSaathiMetricsBacklogCritical }
+      - eval_time: 358m
+        alertname: EchoSaathiMetricsBacklogCritical
+        exp_alerts:
+          - exp_labels: { severity: critical, job: echosaathi, instance: "app:8080" }
+            exp_annotations:
+              summary: 'Over 6 hours of metric minutes are unsaved on app:8080'
+              description: 'At 720 minutes the oldest are dropped and lost. Restore the database connection before then; do not restart the server, which loses them all.'
+
+  # A process that has never saved.
+  - interval: 1m
+    input_series:
+      - series: 'metrics_last_save_timestamp_seconds{job="echosaathi", instance="app:8080"}'
+        values: '0x30'
+      - series: 'process_start_time_seconds{job="echosaathi", instance="app:8080"}'
+        values: '0x30'
+    alert_rule_test:
+      - { eval_time: 14m, alertname: EchoSaathiMetricsNeverSaved }
+      - { eval_time: 14m, alertname: EchoSaathiMetricsSaveStale }  # 0 means never, not 1970
+      - eval_time: 16m
+        alertname: EchoSaathiMetricsNeverSaved
+        exp_alerts:
+          - exp_labels: { severity: critical, job: echosaathi, instance: "app:8080" }
+            exp_annotations:
+              summary: 'No metric minutes saved since app:8080 started'
+              description: 'The process has run for 15 minutes without one save. Check the database connection and the log for metrics.save_failed. process_start_time_seconds is only exported on Linux, so this alert needs the container image.'
+
+  # Minutes dropped, retention failing, a task restarting.
+  - interval: 1m
+    input_series:
+      - series: 'metrics_dropped_minutes_total{job="echosaathi", instance="app:8080"}'
+        values: '0 0 0 0 0 1 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3'
+      - series: 'metrics_save_failures_total{job="echosaathi", instance="app:8080", stage="retention"}'
+        values: '0 0 0 0 0 1 1 1 1 1'
+      - series: 'metrics_worker_restarts_total{job="echosaathi", instance="app:8080", worker="sampler"}'
+        values: '0 1 2 3 3 3 3 3 3 3 4 4 4'
+      - series: 'metrics_worker_restarts_total{job="echosaathi", instance="app:8080", worker="saver"}'
+        values: '0 1 2 3 3 3 3 3 3 3 3 3 3'
+    alert_rule_test:
+      - { eval_time: 4m, alertname: EchoSaathiMetricsMinutesDropped }
+      - eval_time: 6m
+        alertname: EchoSaathiMetricsMinutesDropped
+        exp_alerts:
+          - exp_labels: { severity: critical, job: echosaathi, instance: "app:8080" }
+            exp_annotations:
+              summary: 'Unsaved metric minutes were dropped on app:8080'
+              description: 'The backlog reached its 720-minute limit and the oldest minutes were discarded. That data is lost.'
+      # Ten minutes after the last drop it resolves.
+      - { eval_time: 24m, alertname: EchoSaathiMetricsMinutesDropped }
+      - eval_time: 6m
+        alertname: EchoSaathiMetricsRetentionFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: echosaathi, instance: "app:8080", stage: retention }
+            exp_annotations:
+              summary: 'Expired metric rows could not be deleted on app:8080'
+              description: 'No data is lost, but the table keeps growing until deletion succeeds. Look for metrics.retention_failed in the log.'
+      # Three restarts are tolerated; the fourth trips it, for that worker only.
+      - eval_time: 12m
+        alertname: EchoSaathiMetricsWorkerRestarting
+        exp_alerts:
+          - exp_labels: { severity: warning, job: echosaathi, instance: "app:8080", worker: sampler }
+            exp_annotations:
+              summary: 'The metrics sampler task keeps restarting on app:8080'
+              description: 'It failed with an unexpected error more than 3 times in 30 minutes. Look for metrics.worker_failed in the log.'

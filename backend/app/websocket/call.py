@@ -19,9 +19,11 @@ import tts
 from app.core import metrics, telemetry
 from app.core.telemetry import elapsed_ms
 from app.services.history import FinishedCall, HistoryService
+from app.services.translation import TranslationService
 from app.websocket import summary as cards
 from app.websocket.protocol import CLOSE_CODES
 from app.websocket.registry import owner_key
+from app.websocket.translation import LineTranslator
 from stt import BrowserMic, MicSession, looks_unusable
 
 log = logging.getLogger(__name__)
@@ -52,6 +54,7 @@ class CallOptions:
     user_id: uuid.UUID | None = None
     session_id: uuid.UUID | None = None
     history: HistoryService | None = None
+    translation: TranslationService | None = None
 
 
 @dataclass(frozen=True)
@@ -109,6 +112,10 @@ class Call:
         self._suggesting: asyncio.Task[Any] | None = None
         self._ending: asyncio.Task[Any] | None = None
         self._refining: asyncio.Task[Any] | None = None
+        # Names each transcript for `translation` results; never reset, not even
+        # by new_call, so a late result cannot attach to a newer line.
+        self._line_ids = 0
+        self.translation = LineTranslator(options.translation, self.send, self.spawn)
 
     # --- transport ---------------------------------------------------------
 
@@ -163,6 +170,10 @@ class Call:
         # The toggle in the page speaks the older shape; keep it in sync.
         await self.send({"type": "cloned_voice", "enabled": mode == tts.MODE_CLONED})
 
+    async def set_translation(self, enabled: bool, target: str | None) -> None:
+        """Translate this page's transcripts into `target`, or stop. Checked server-side."""
+        await self.translation.configure(enabled, target)
+
     async def set_phone_line(self, enabled: bool) -> None:
         """Switch the microphone transform without touching the page's socket.
 
@@ -193,12 +204,21 @@ class Call:
             await self.send({"type": "retry"})
             return
         telemetry.record("call_events", a="transcript")
-        self.lines.append({"who": "caller", "text": text, "lang": lang})
+        self._line_ids += 1
+        line = {"who": "caller", "text": text, "lang": lang}
+        self.lines.append(line)
         self.last_lang = lang or self.last_lang
         await self.send(
-            {"type": "transcript", "text": text, "lang": lang, "latency_ms": latency_ms}
+            {
+                "type": "transcript",
+                "id": self._line_ids,
+                "text": text,
+                "lang": lang,
+                "latency_ms": latency_ms,
+            }
         )
         self._offer_suggestions(text, lang)
+        self.translation.offer(line, self._line_ids)
 
     async def on_stt_state(self, state: str) -> None:
         """The speech-to-text connection dropped, recovered or gave up."""
@@ -412,6 +432,7 @@ class Call:
             task.cancel()
         if self._suggesting:
             self._suggesting.cancel()
+        self.translation.cancel()  # a result arriving now must not join the saved call
         channel = "phone" if self._was_phone_call else self.mode
         return _Finished(self._seq, self.started_at, list(self.lines), channel)
 
@@ -502,6 +523,7 @@ class Call:
         await self._abandon("user_ended")
         await self.stop_mic()
         self._seq += 1
+        self.translation.forget()
         self.lines.clear()
         self.started_at = time.time()
         self.last_lang = None

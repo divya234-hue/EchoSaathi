@@ -14,6 +14,7 @@ from app.services.admin import AdminService
 from app.services.auth import AuthService
 from app.services.history import HistoryService
 from app.services.metrics import MetricsHistory
+from app.services.translation import TranslationService
 from app.websocket.registry import PageRegistry
 
 
@@ -36,6 +37,7 @@ class Context:
     tickets: TicketStore = field(default_factory=TicketStore)
     cleanup: Cleanup = field(default_factory=Cleanup)
     metrics: MetricsHistory = field(default_factory=lambda: MetricsHistory(None, 14))
+    translation: TranslationService | None = None
 
     def require_accounts(self) -> Accounts:
         if self.accounts is None:
@@ -63,4 +65,5 @@ def build_context(settings: Settings) -> Context:
         metrics=MetricsHistory(
             accounts.database if accounts else None, settings.metrics_retention_days
         ),
+        translation=TranslationService(settings),
     )

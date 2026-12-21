@@ -145,7 +145,7 @@ its terms come from the server's series; only the menu label is translated.
 
 | Part | What it shows |
 |---|---|
-| Overview | Speech-to-text sessions and open pages now, with the window's peak; language model and speech synthesis requests; provider failures and their share; unsaved metric minutes, the whole backlog from `persistence` (an older server's windowed count is labelled "in this window"); the last successful save, as minutes ago by the server's clock, marked when it is over 5 minutes old |
+| Overview | Speech-to-text sessions and open pages now, with the window's peak; language model and speech synthesis requests; provider failures and their share of requests sent (skipped requests left out, as in the table); unsaved metric minutes, the whole backlog from `persistence` (an older server's windowed count is labelled "in this window"); the last successful save, as minutes ago by the server's clock, marked when it is over 5 minutes old |
 | Performance | Count, average, p50, p95 and maximum for speech-to-text, first audio, reply queue wait and transcript to suggestions, and for the language model by purpose and outcome; a latency chart (average and p95) for any of them |
 | Reliability | Provider requests by outcome, with a chart of served against failed for one provider; how page connections ended; unsaved and dropped minutes, failed saves and deletions, and task restarts, labelled as counts since the server started |
 

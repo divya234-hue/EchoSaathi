@@ -52,6 +52,14 @@ call_events = Counter("call_events_total", "Transcripts and replies", ["event"])
 stt_reconnects = Counter("stt_reconnects_total", "Speech-to-text reconnections")
 stt_sessions = Gauge("stt_sessions_active", "Speech-to-text sessions running")
 exotel_hangups = Counter("exotel_hangups_total", "Phone hang-up requests", ["outcome"])
+# Transcript translation (Phase 4). `outcome` is one of telemetry.TRANSLATION_OUTCOMES.
+translations = Counter("translations_total", "Transcript translations", ["outcome"])
+translation_seconds = Histogram(
+    "translation_seconds",
+    "Transcript translation requests sent to the provider",
+    ["outcome"],
+    buckets=_LATENCY,
+)
 
 # The metrics history (`app.services.metrics`): whether measurements reach the database.
 metrics_save_failures = Counter(

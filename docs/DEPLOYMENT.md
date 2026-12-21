@@ -127,6 +127,18 @@ Set these in `backend/.env` or the environment; the environment wins. Flags acce
 | `PHONE_LINE` | `0` | Start with the phone-line simulation on |
 | `SUMMARY_LLM` | `1` | Let the language model improve summaries |
 
+### Transcript translation
+
+Off by default. Read [Transcript translation](#transcript-translation) before turning it on.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `TRANSLATION_ENABLED` | `0` | `1` lets pages ask for caller transcripts to be translated. Also needs `LLM_API_KEY` |
+| `TRANSLATION_LANGUAGES` | `en,hi` | Languages offered, comma-separated. Only `en` and `hi` are accepted; anything else stops the server at startup |
+| `TRANSLATION_TIMEOUT` | `5` | Seconds per translation, more than 0 and at most 15 |
+| `TRANSLATION_MAX_CONCURRENT` | `4` | Translations in flight across the server, 1 to 16. Each uses one of translation's own threads, never the 64 shared with speech |
+| `TRANSLATION_PER_CALL` | `2` | Translations in flight per page, 1 to 4 |
+
 ### Providers
 
 | Variable | Default | Purpose |
@@ -166,6 +178,50 @@ find, read and delete conversations on the **Dashboard**. Administrators cannot
 read other users' conversations through the app, but anyone with access to the
 database or its backups can. Leave query strings out of your proxy's access log,
 because dashboard searches appear there.
+
+## Transcript translation
+
+With `TRANSLATION_ENABLED=1` and `LLM_API_KEY` set, a page can ask for the caller's
+transcripts to be translated between Hindi and English. The server sends nothing
+until a page asks, and pages released so far never ask: there is no translation
+screen yet. Replies the user sends are never translated.
+
+**Before turning it on:**
+
+- **Data.** Every transcript line the page asks for goes to the chat model provider
+  (`LLM_BASE_URL`, OpenCode Go by default), as suggestions already do. Check that
+  provider's terms on retention and training for your users' conversations. This
+  has **not** been verified by the project. Turning translation on is your decision
+  that those terms are acceptable.
+- **Quality.** Hindi↔English translations have **not** been reviewed by native
+  speakers or measured against reference translations. Outputs are checked
+  automatically: not empty, not too long, in the right script, not a copy of the
+  line, and every number kept. Those checks catch obvious failures, not wrong
+  meanings.
+- **Languages.** Only `en` and `hi` can be configured. Bengali, Marathi and the
+  other recognised languages are refused until native speakers have reviewed
+  their translations.
+
+**What is kept.** With a user's history off, neither the transcript nor its
+translation is stored. With history on, both are saved, each line with its
+language and, if it was translated, the translation and its language. A
+translation still pending when the call ends is dropped. Logs never contain
+transcripts or translations, only a fixed failure reason.
+
+**Limits and failures.** A translation that is slow, fails, meets an open circuit
+breaker (five failures in a row pause translation for 30 seconds, separately from
+suggestions and summaries), or finds every slot busy is reported to the page as
+`failed` or `skipped`. The call continues either way.
+
+**Migration.** Revision `0003` adds two empty columns to `messages`
+(`translation`, `translation_lang`) and changes nothing else. It can be undone with
+`alembic downgrade 0002`, which deletes stored translations.
+
+**Measurements.** `translations_total{outcome}` counts `ok`, `failed`, `timeout`,
+`breaker_open` and `skipped`; `translation_seconds{outcome}` times requests sent to
+the provider; `circuit_open{provider="translate"}` is 1 while translation is paused.
+The admin metrics API has the same counts as the `translations` series, by outcome
+and reason. None of them carries a language, user or conversation.
 
 ## Updating
 
@@ -282,8 +338,16 @@ A clean stop has three steps, each with its own limit, set in `app/main.py` and
 
 At most 25 seconds in all. `compose.yaml` allows 30 (`stop_grace_period`) before
 the container is killed; a test keeps the sum, plus 3 seconds, within it. A shorter
-grace period loses the last minutes. This was tested in-process with every step
-hanging, not by stopping a real container.
+grace period loses the last minutes.
+
+Measured on 21 December 2026 with the image built from this repository, the same
+stop settings as `compose.yaml` and PostgreSQL 17 (Docker Desktop on Windows 11):
+three ordinary `docker compose stop` runs took 1.09, 1.09 and 0.96 seconds, exited
+with code 0, and saved every pending measurement (50 of 50 requests each time,
+including minutes not yet due for saving). With the database paused during the
+stop, it took 13.17 seconds, exited with code 0, and logged
+`metrics.shutdown_save_failed` with the one minute it could not save. Open calls
+during a stop were not part of these runs.
 
 **Watching it.** Prometheus series, without per-user labels:
 
@@ -330,7 +394,10 @@ current minute, which is incomplete. Timings are in milliseconds. `p50_ms` and
 the true value and never above the maximum; they are left out (`null`) when a group
 has fewer than 20 values. Gauge `average` is the mean of the level at the end of
 each minute. An unknown window, series or dimension value is refused with 422. If
-the database cannot be read the answer is 503 `metrics_unavailable`.
+the database cannot be read the answer is 503 `metrics_unavailable`. When the
+window reaches back further than `METRICS_RETENTION_DAYS`, `precision` ends with a
+sentence saying only that many days are kept, so a total is not read as the whole
+window's.
 
 The overview also has a `persistence` block: how saving has gone **since this
 server process started**. It is read from the Prometheus series in the table under
@@ -376,18 +443,30 @@ With a server older than `persistence.unsaved_minutes`, it shows the window's co
 labelled "in this window".
 
 **Recovery.** The history is not needed to run. If the tables are damaged, stop
-the server, empty or drop and recreate them (`alembic downgrade 0001` then
-`alembic upgrade head`; this deletes only the metric tables), and start it again.
+the server, empty them (`DELETE FROM metric_minutes; DELETE FROM metric_flushes;`)
+and start it again. Do not downgrade to `0001` for this: since revision `0003`,
+that also deletes saved transcript translations.
 
 ## Alerts
 
 `deploy/prometheus/echosaathi-metrics.rules.yml` holds alerting rules for the
 metrics history, and `deploy/prometheus/scrape-config.example.yml` a scrape job to
 go with them. **They are not deployed by this repository and are not active
-anywhere unless you install them.** They were checked by a unit test against the
-metric names and label values the server exports
-(`tests/platform/test_consistency.py`), but not with `promtool` or a running
-Prometheus.
+anywhere unless you install them.** What was checked, on 21 December 2026:
+
+- `promtool check rules` and `promtool check config` (Prometheus 3.17.0): valid.
+- `promtool test rules echosaathi-metrics.rules.test.yml`: every alert fires at the
+  expected time with the expected labels, and none fires on a healthy server.
+- A unit test keeps the rules in step with the metric names and label values the
+  server exports (`tests/platform/test_consistency.py`).
+- In a throwaway Prometheus scraping the real image: the target was up through
+  the bearer token file, all ten rules loaded, and pausing the database made
+  `EchoSaathiMetricsSaveFailing` fire after about 5 minutes and
+  `EchoSaathiMetricsSaveStale` after about 11. After the database came back the
+  backlog drained within 30 seconds and the stale alert cleared.
+
+No Alertmanager routing was tested, and none of this is running in any real
+environment.
 
 | Alert | Fires when | Severity |
 |---|---|---|
@@ -421,13 +500,16 @@ not with a server run on Windows.
 
 ```bash
 promtool check rules echosaathi-metrics.rules.yml
+promtool test rules echosaathi-metrics.rules.test.yml
 promtool check config prometheus.yml
 ```
 
 Then, in Prometheus, check that `up{job="echosaathi"}` is 1 and that the rules
 show under *Alerts*. To see one fire, stop the database for 15 minutes on a test
 server: `EchoSaathiMetricsSaveFailing` and then `EchoSaathiMetricsSaveStale`
-should fire, and resolve once it is back.
+should fire. Once it is back, the stale alert clears within a minute or two, but
+`EchoSaathiMetricsSaveFailing` keeps firing until the last failure is 15 minutes
+old: it reports that saves failed recently, not that they still fail.
 
 ## Scaling
 

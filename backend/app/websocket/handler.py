@@ -86,6 +86,7 @@ async def ws_handler(request: web.Request) -> web.StreamResponse:
         user_id=principal.user.id if principal else None,
         session_id=principal.session_id if principal else None,
         history=context.accounts.history if context.accounts else None,
+        translation=context.translation,
     )
     transport = request.transport
     call = Call(ws, options, abort=transport.abort if transport else lambda: None)
@@ -123,6 +124,8 @@ async def _greet(call: Call) -> None:
             "cloned_voice": False,
             "cloned_voice_available": tts.has_clone(),
             "phone_line": call.telephony,
+            # Optional: a page that does not know this field ignores it.
+            "translation": call.translation.hello(),
         }
     )
     # Talk mode waits for a tap, which browsers require for microphone access.
@@ -188,3 +191,5 @@ async def _dispatch(call: Call, message: protocol.ClientMessage) -> None:
             call.spawn(call.set_phone_line(enabled))
         case protocol.SetClonedVoice(enabled=enabled):
             await call.set_voice("cloned" if enabled else "default")
+        case protocol.SetTranslation(enabled=enabled, target=target):
+            await call.set_translation(enabled, target)

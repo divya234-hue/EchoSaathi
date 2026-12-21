@@ -92,6 +92,12 @@ class AlertRulesTest(unittest.TestCase):
             self.assertRegex(text, r"\n\s+expr:")
             self.assertRegex(text, r"\n\s+summary:")
 
+    def test_every_alert_has_a_firing_case_in_the_promtool_tests(self):
+        tests = (RULES.parent / "echosaathi-metrics.rules.test.yml").read_text("utf-8")
+        firing = set(re.findall(r"alertname: (\w+)\n\s+exp_alerts:", tests))
+        names = {re.search(r"- alert:\s*(\w+)", text).group(1) for text in alerts()}
+        self.assertEqual(names - firing, set())
+
     def test_thresholds_match_the_server(self):
         critical = re.search(
             r"metrics_unsaved_minutes\{[^}]*\} > (\d+)\n\s+labels:\n\s+severity: critical", rules()

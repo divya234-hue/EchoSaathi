@@ -150,7 +150,7 @@ sequenceDiagram
 | [`app/api/`](backend/app/api) | HTTP endpoints for sign-in, history, administration and health |
 | [`app/services/`](backend/app/services), [`app/db/`](backend/app/db) | Accounts, history and phone routes; tables and migrations |
 | [`app/websocket/`](backend/app/websocket) | Connection checks and limits, call state, microphone muting, summaries |
-| [`app/integrations/`](backend/app/integrations) | Replaceable chat model client with timeout, retry and circuit breaker |
+| [`app/integrations/`](backend/app/integrations) | Replaceable chat model client with timeout, retry and circuit breaker; replaceable transcript translator with output checks and its own breaker |
 | [`stt.py`](backend/stt.py) | Exact audio framing, Prisma streaming with reconnection, unusable-transcript detection |
 | [`llm.py`](backend/llm.py) | Prompts for suggestions and summaries; returns `None` on failure, so a call never depends on it |
 | [`tts.py`](backend/tts.py) | Timbre streaming, speaker or network output, voice selection, audio cache |
@@ -396,6 +396,7 @@ The backend reads `backend/.env`, or `.env` in the repository root if the first 
 | `TRUST_PROXY` | `1` when running behind your own HTTPS proxy | Behind a proxy |
 | `METRICS_TOKEN` | Enables and protects `/metrics` | No |
 | `EXOTEL_WS_TOKEN` | Enables and protects the phone line | For the pilot |
+| `TRANSLATION_ENABLED` | `1` lets pages ask for Hindi↔English transcript translation; off by default, see [the caveats](docs/DEPLOYMENT.md#transcript-translation) | No |
 
 All settings and their defaults are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#settings).
 
@@ -421,6 +422,15 @@ Example messages from one turn (illustrative values):
 {"type": "speak", "text": "I'll be there at 10 a.m.", "ttfa_ms": 800, "cached": false, "lang": "en-IN"}
 ```
 
+Optional transcript translation, only after the page sends `set_translation` and only on a server with `TRANSLATION_ENABLED=1` (illustrative values):
+
+```json
+{"type": "set_translation", "enabled": true, "target": "en"}
+{"type": "translation_state", "enabled": true, "target": "en"}
+{"type": "transcript", "id": 7, "text": "कल 10 बजे आइए", "lang": "hi-IN", "latency_ms": 130}
+{"type": "translation", "line_id": 7, "status": "ok", "text": "Come tomorrow at 10", "source_lang": "hi", "target_lang": "en", "cached": false, "reason": null}
+```
+
 Details: [HTTP API](docs/API.md), [WebSocket guide](docs/WEBSOCKET.md), [message table](docs/ARCHITECTURE.md#websocket-protocol) and [phone bridge](docs/EXOTEL-BRIDGE.md).
 
 ## Testing
@@ -443,7 +453,7 @@ bun run build
 
 | Suite | Result |
 |---|---|
-| Backend | 489 tests: 488 passed, 1 skipped (the live API test); 92% of statements covered, excluding manual tools. On SQLite; the metrics history has not yet been tested on PostgreSQL |
+| Backend | 555 tests: 551 passed, 4 skipped (the live API test and three PostgreSQL-only tests); 93% of statements covered, excluding manual tools. On SQLite. The platform suite (263 tests) also passed on PostgreSQL 17.12, with none skipped |
 | Frontend | 82 tests passed |
 
 A load test with 50 simultaneous simulated calls on one development machine had no errors. It excludes real provider delays. Methods, figures and what was **not** tested, including real provider and phone calls since the latest changes, are in [docs/TESTING.md](docs/TESTING.md).
@@ -491,6 +501,7 @@ uv run python -m harness.cli
 - **Cloned voice** works for Hindi replies only and is not used on phone calls.
 - **Device coverage.** Not tested on a physical phone, in Safari or Firefox, or with a screen reader.
 - **Translations** of the newer Hindi, Bengali and Marathi screens need review by native speakers.
+- **Transcript translation is backend only and unreviewed.** Hindi↔English, off by default, with no screen to turn it on yet. Its quality has not been checked by native speakers or against reference translations, it has not been tried against the real model provider, and the provider's data-handling terms have not been verified.
 
 ## Further documentation
 

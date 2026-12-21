@@ -6,7 +6,7 @@ Blocking by design: callers run it in a worker thread and bound the wait.
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import requests
 
@@ -18,6 +18,8 @@ from app.core.resilience import CircuitBreaker, backoff
 log = logging.getLogger(__name__)
 
 Messages = list[dict[str, str]]
+# Why `ask_outcome` has or lacks an answer. "breaker_open": not even attempted.
+Outcome = Literal["ok", "failed", "timeout", "breaker_open"]
 
 ATTEMPTS = 2
 MIN_ATTEMPT_S = 1.0  # less time than this left is not worth another request
@@ -110,11 +112,22 @@ class ChatClient:
 
         `purpose` ("suggest", "summary", "translate") only labels the measurements.
         """
+        return self.ask_outcome(provider, messages, max_tokens, timeout_s, purpose)[0]
+
+    def ask_outcome(
+        self,
+        provider: ChatProvider,
+        messages: Messages,
+        max_tokens: int,
+        timeout_s: float,
+        purpose: str = "",
+    ) -> tuple[str | None, Outcome]:
+        """`ask`, also saying why there is no answer. Never raises."""
         provider_name = f"llm.{purpose}"
         if not self._breaker.allow():
             metrics.llm_requests.labels("skipped").inc()
             telemetry.record("provider_requests", a=provider_name, b="skipped")
-            return None
+            return None, "breaker_open"
         started = time.monotonic()
         deadline = started + timeout_s
         for attempt in range(ATTEMPTS):
@@ -128,11 +141,11 @@ class ChatClient:
                     continue
                 self._breaker.failure()
                 metrics.llm_requests.labels("failed").inc()
-                outcome = "timeout" if exc.timeout else "failed"
+                outcome: Outcome = "timeout" if exc.timeout else "failed"
                 telemetry.record("llm_latency", _ms(started), purpose, outcome)
                 telemetry.record("provider_requests", a=provider_name, b=outcome)
                 log.warning("llm.failed", extra={"reason": exc.reason, "attempts": attempt + 1})
-                return None
+                return None, outcome
             if time.monotonic() > deadline:
                 # `requests` limits each socket wait, not the whole request, so an
                 # answer can arrive after the deadline. Its caller has given up by
@@ -142,7 +155,7 @@ class ChatClient:
                 telemetry.record("llm_latency", _ms(started), purpose, "timeout")
                 telemetry.record("provider_requests", a=provider_name, b="timeout")
                 log.warning("llm.late", extra={"attempts": attempt + 1})
-                return None
+                return None, "timeout"
             self._breaker.success()
             metrics.llm_requests.labels("ok").inc()
             metrics.llm_seconds.observe(time.monotonic() - started)
@@ -152,5 +165,5 @@ class ChatClient:
             telemetry.record("provider_requests", a=provider_name, b="ok")
             telemetry.record("llm_tokens", answer.input_tokens, purpose, "input")
             telemetry.record("llm_tokens", answer.output_tokens, purpose, "output")
-            return answer.text
-        return None
+            return answer.text, "ok"
+        return None, "failed"
