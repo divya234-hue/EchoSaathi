@@ -1,24 +1,27 @@
 """A running app with a real database and fake speech providers."""
 
 import asyncio
+import atexit
 import os
 import shutil
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy import delete
+from sqlalchemy.engine import make_url
 
 import exotel
 import llm
 import tts
 from app.context import CONTEXT, Context
-from app.core.config import Settings
-from app.db.engine import migrate
-from app.db.models import Role, User
+from app.core.config import Settings, normalise_database_url
+from app.db.engine import Database, migrate
+from app.db.models import Base, Role
 from app.main import make_app
 from app.websocket import call as calls
 
@@ -27,14 +30,73 @@ CSRF = {"X-Requested-With": "echosaathi"}
 CARRIER_TOKEN = "test-carrier-token"
 POSTGRES = os.environ.get("TEST_DATABASE_URL", "")
 _template: Path | None = None
+_postgres: str | None = None
+
+
+def private_database_name() -> str:
+    return f"echosaathi_test_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+
+
+def private_database_url(server_url: str, name: str) -> str:
+    """The same PostgreSQL server and credentials, another database."""
+    url = make_url(normalise_database_url(server_url))
+    return url.set(database=name).render_as_string(hide_password=False)
+
+
+def _on_server(statement: str, server_url: str) -> None:
+    """One statement outside a transaction, as CREATE and DROP DATABASE need."""
+    import asyncpg  # only needed with TEST_DATABASE_URL
+
+    url = make_url(server_url)
+
+    async def run() -> None:
+        connection = await asyncpg.connect(
+            user=url.username,
+            password=url.password,
+            host=url.host,
+            port=url.port or 5432,
+            database=url.database,
+        )
+        try:
+            await connection.execute(statement)
+        finally:
+            await connection.close()
+
+    asyncio.run(run())
+
+
+def _postgres_database() -> str:
+    """A database of this run's own on the TEST_DATABASE_URL server, dropped at exit.
+
+    The database the URL names is never written to, so pointing it at a shared
+    server cannot delete anyone's data. Needs the CREATEDB privilege.
+    """
+    global _postgres
+    if _postgres is None:
+        name = private_database_name()
+        _on_server(f'CREATE DATABASE "{name}"', POSTGRES)
+        atexit.register(_on_server, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)', POSTGRES)
+        _postgres = private_database_url(POSTGRES, name)
+        migrate(_postgres)
+    return _postgres
+
+
+async def empty_tables(database: Database) -> None:
+    """Every table emptied, children first: what one test leaves, the next cannot see.
+
+    Only ever run against a database the tests created themselves.
+    """
+    async with database.session() as db:
+        for table in reversed(Base.metadata.sorted_tables):
+            await db.execute(delete(table))
 
 
 def database_url(folder: str) -> str:
-    """A migrated database. The SQLite schema is built once and then copied."""
+    """A migrated database of the tests' own. SQLite: built once, then copied per test.
+    PostgreSQL: one per run, emptied before each test."""
     global _template
     if POSTGRES:
-        migrate(Settings(jwt_secret="s" * 32, database_url=POSTGRES).database_url)
-        return POSTGRES
+        return _postgres_database()
     if _template is None:
         _template = Path(tempfile.mkdtemp()) / "template.db"
         migrate(f"sqlite+aiosqlite:///{_template.as_posix()}")
@@ -105,9 +167,9 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.app = make_app(self.settings)
         self.context: Context = self.app[CONTEXT]
-        if POSTGRES:
-            async with self.context.require_accounts().database.session() as db:
-                await db.execute(delete(User))
+        accounts = self.context.accounts
+        if POSTGRES and accounts:  # one database for the whole run (SQLite: a fresh copy)
+            await empty_tables(accounts.database)
         self.server = TestServer(self.app)
         self.clients: list[TestClient] = []
         self.client = await self.new_client()

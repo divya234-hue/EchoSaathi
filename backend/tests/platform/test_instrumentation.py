@@ -146,17 +146,17 @@ class InstrumentationTest(AppTest):
         await ws.close()
         await self.eventually(lambda: self.counts("ws_closes"))
 
-        for cells in self.store._minutes.values():
-            for name, a, b in cells:
-                series = SERIES[name]
-                self.assertIn(a, (*series.a, telemetry.OTHER) if series.a else ("",))
-                self.assertIn(b, (*series.b, telemetry.OTHER) if series.b else ("",))
-        text = repr(self.store._minutes)
+        held = self.store.measurements()
+        for m in held:
+            series = SERIES[m.name]
+            self.assertIn(m.a, (*series.a, telemetry.OTHER) if series.a else ("",))
+            self.assertIn(m.b, (*series.b, telemetry.OTHER) if series.b else ("",))
+        text = repr(held)
         for secret in ("private.person", "9876543210", "Secret", str(user["id"])):
             self.assertNotIn(secret, text)
 
     def names(self):
-        return {name for cells in self.store._minutes.values() for name, _a, _b in cells}
+        return {m.name for m in self.store.measurements()}
 
 
 class PhoneInstrumentationTest(PhoneTest):

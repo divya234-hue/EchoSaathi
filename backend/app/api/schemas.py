@@ -2,12 +2,13 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from aiohttp import web
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.core.errors import ValidationFailed
+from app.core.telemetry import OTHER, SERIES
 from app.db.models import Role
 
 
@@ -44,6 +45,29 @@ class UpdateUserBody(RequestBody):
 
 class PhoneRouteBody(RequestBody):
     user_id: uuid.UUID
+
+
+MetricsWindow = Literal["1h", "6h", "24h", "7d", "14d"]
+
+
+class MetricsQuery(RequestBody):
+    window: MetricsWindow = "1h"
+
+
+class MetricSeriesQuery(MetricsQuery):
+    name: Annotated[str, Field(max_length=32)]
+    a: Annotated[str, Field(max_length=24)] = ""
+    b: Annotated[str, Field(max_length=24)] = ""
+
+    @model_validator(mode="after")
+    def _declared(self) -> Self:
+        series = SERIES.get(self.name)
+        if series is None:
+            raise ValueError("unknown series")
+        for value, allowed in ((self.a, series.a), (self.b, series.b)):
+            if value and value not in (*allowed, OTHER):
+                raise ValueError("unknown dimension value for this series")
+        return self
 
 
 class PageQuery(RequestBody):

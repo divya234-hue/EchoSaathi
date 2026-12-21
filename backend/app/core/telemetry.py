@@ -1,4 +1,4 @@
-"""Operational measurements, kept per minute in memory for the engineering dashboard.
+"""Operational measurements, kept per minute in memory until they are saved.
 
 Every series is declared in `SERIES` with the values each of its two dimensions may
 take. Anything else is recorded as `other`, so a dimension can never hold a user,
@@ -8,8 +8,10 @@ Recording never raises and never waits on I/O: a measurement must not be able to
 break or slow a call. It is thread-safe, because provider requests finish in worker
 threads.
 
-Prometheus (`app.core.metrics`) is separate and unchanged. Where a series here has
-a Prometheus twin, `record` updates both, so the two cannot disagree.
+`app.services.metrics` saves completed minutes to the database and answers the
+admin metrics API. Prometheus (`app.core.metrics`) is separate and unchanged.
+Where a series here has a Prometheus twin, `record` updates both, so the two cannot
+disagree.
 """
 
 import logging
@@ -26,7 +28,11 @@ log = logging.getLogger(__name__)
 
 Kind = Literal["timing", "counter", "gauge"]
 
-KEEP_MINUTES = 24 * 60
+# Minutes kept in memory once saved (or always, without a database): the metrics
+# API reads older minutes from the database.
+KEEP_MINUTES = 2 * 60
+# Unsaved minutes kept while the database is unreachable, at most.
+MAX_PENDING_MINUTES = 12 * 60
 MIN_FOR_PERCENTILES = 20
 OTHER = "other"
 
@@ -175,13 +181,20 @@ SERIES: dict[str, Series] = {
 
 @dataclass
 class Cell:
-    """One minute of one series with one pair of dimension values."""
+    """One minute of one series with one pair of dimension values.
+
+    `total` is the sum of the values: milliseconds for timings, levels for gauges.
+    """
 
     count: int = 0
     total: float = 0.0
     peak: float = 0.0
     last: float = 0.0
     buckets: list[int] | None = None
+
+    def copy(self) -> "Cell":
+        buckets = None if self.buckets is None else list(self.buckets)
+        return Cell(self.count, self.total, self.peak, self.last, buckets)
 
 
 @dataclass(frozen=True)
@@ -192,6 +205,22 @@ class Stats:
     p50: float | None = None
     p95: float | None = None
     last: float | None = None
+
+
+# One minute: series name -> (a, b) -> cell. Keyed by name first, so reading one
+# series never walks the others.
+Minute = dict[str, dict[tuple[str, str], Cell]]
+
+
+@dataclass(frozen=True)
+class Measurement:
+    """A cell with its place, as handed to the writer and the metrics API."""
+
+    minute: int
+    name: str
+    a: str
+    b: str
+    cell: Cell
 
 
 def _bucket(ms: float) -> int:
@@ -218,32 +247,89 @@ def percentile(buckets: list[int], q: float, peak: float) -> float | None:
 
 @dataclass
 class TelemetryStore:
+    """Minutes in memory, until the metrics writer has saved them.
+
+    A minute is *open* until the writer closes it. After that nothing changes it:
+    a measurement stamped with a closed minute (the clock stepped back, or the
+    shutdown flush closed the current minute) is added to the minute after the
+    last closed one instead. So a closed minute can be read without the lock.
+
+    Without persistence (no database), minutes older than `keep_minutes` are
+    dropped. With it, saved minutes are kept for `keep_minutes` and unsaved ones
+    for up to `max_pending_minutes`; past that the oldest are dropped, with a
+    warning, so a long database outage cannot exhaust memory.
+    """
+
     clock: Callable[[], float] = time.time
     keep_minutes: int = KEEP_MINUTES
+    max_pending_minutes: int = MAX_PENDING_MINUTES
     _lock: threading.Lock = field(default_factory=threading.Lock)
-    _minutes: dict[int, dict[tuple[str, str, str], Cell]] = field(default_factory=dict)
+    _minutes: dict[int, Minute] = field(default_factory=dict)
     _gauges: dict[str, float] = field(default_factory=dict)
+    _closed_through: int = -1
+    _saved: set[int] = field(default_factory=set)
+    persistent: bool = False
+    dropped_minutes: int = 0
 
-    def _cell(self, minute: int, key: tuple[str, str, str]) -> Cell:
+    def minute_now(self) -> int:
+        return int(self.clock() // 60)
+
+    @property
+    def closed_through(self) -> int:
+        """The last minute closed by the writer; -1 before the first save."""
+        with self._lock:
+            return self._closed_through
+
+    # --- recording (under the lock) ----------------------------------------
+
+    def _cell(self, minute: int, name: str, dims: tuple[str, str]) -> Cell:
         cells = self._minutes.get(minute)
         if cells is None:
             cells = self._minutes[minute] = {}
-            oldest = minute - self.keep_minutes
-            for old in [m for m in self._minutes if m <= oldest]:
-                del self._minutes[old]
-        cell = cells.get(key)
+            self._prune(minute)
+        by_dims = cells.get(name)
+        if by_dims is None:
+            by_dims = cells[name] = {}
+        cell = by_dims.get(dims)
         if cell is None:
-            cell = cells[key] = Cell()
+            cell = by_dims[dims] = Cell()
         return cell
 
+    def _prune(self, now: int) -> None:
+        """Called with the lock held, once per new minute and after each save."""
+        dropped = 0
+        for minute in [m for m in self._minutes if m <= now - self.keep_minutes]:
+            if not self.persistent or minute in self._saved:
+                del self._minutes[minute]
+                self._saved.discard(minute)
+            elif minute <= now - self.max_pending_minutes:
+                del self._minutes[minute]
+                dropped += 1
+        if dropped:
+            self.dropped_minutes += dropped
+            metrics.metrics_dropped_minutes.inc(dropped)
+            log.warning(
+                "telemetry.unsaved_minutes_dropped",
+                extra={"minutes": dropped, "dropped_total": self.dropped_minutes},
+            )
+        metrics.metrics_unsaved_minutes.set(self._unsaved_count())
+
+    def _unsaved_count(self) -> int:
+        """With the lock held. Without persistence nothing is waiting to be saved."""
+        if not self.persistent:
+            return 0
+        return sum(1 for minute in self._minutes if minute not in self._saved)
+
     def add(self, name: str, kind: Kind, a: str, b: str, value: float) -> None:
-        minute = int(self.clock() // 60)
+        minute = self.minute_now()
         with self._lock:
-            cell = self._cell(minute, (name, a, b))
+            minute = max(minute, self._closed_through + 1)
+            cell = self._cell(minute, name, (a, b))
             if kind == "gauge":
                 self._gauges[name] = value
                 cell.peak = value if cell.count == 0 else max(cell.peak, value)
                 cell.last = value
+                cell.total += value
                 cell.count += 1
             elif kind == "counter":
                 cell.count += int(value)
@@ -255,34 +341,121 @@ class TelemetryStore:
                     cell.buckets = [0] * (len(BOUNDS_MS) + 1)
                 cell.buckets[_bucket(value)] += 1
 
+    def set_persistent(self, persistent: bool) -> None:
+        """Whether a writer saves minutes; the writer sets it when it starts and stops."""
+        with self._lock:
+            self.persistent = persistent
+            metrics.metrics_unsaved_minutes.set(self._unsaved_count())
+
+    def unsaved_count(self) -> int:
+        with self._lock:
+            return self._unsaved_count()
+
     def reset(self) -> None:
         with self._lock:
             self._minutes.clear()
             self._gauges.clear()
+            self._saved.clear()
+            self._closed_through = -1
+            self.dropped_minutes = 0
 
     def current(self, name: str) -> float:
         """A gauge's latest value, 0 if never set."""
         with self._lock:
             return self._gauges.get(name, 0.0)
 
-    def _cells(self, name: str, window_s: float) -> Iterable[tuple[int, str, str, Cell]]:
-        now = int(self.clock() // 60)
-        since = now - max(1, math.ceil(window_s / 60)) + 1
-        for minute, cells in self._minutes.items():
-            if minute < since:
-                continue
-            for (series, a, b), cell in cells.items():
-                if series == name:
-                    yield minute, a, b, cell
+    # --- the writer ----------------------------------------------------------
+
+    def close(self, cutoff: int) -> None:
+        """Stop writes to every minute before `cutoff`; later ones go to the next minute."""
+        with self._lock:
+            self._closed_through = max(self._closed_through, cutoff - 1)
+
+    def close_before(self, cutoff: int, limit: int) -> dict[int, Minute]:
+        """Close every minute before `cutoff`; return up to `limit` unsaved closed ones.
+
+        The minutes are returned by reference: closed, they no longer change.
+        """
+        with self._lock:
+            self._closed_through = max(self._closed_through, cutoff - 1)
+            unsaved = sorted(
+                m for m in self._minutes if m <= self._closed_through and m not in self._saved
+            )
+            return {m: self._minutes[m] for m in unsaved[:limit]}
+
+    def mark_saved(self, minutes: Iterable[int]) -> None:
+        with self._lock:
+            self._saved.update(m for m in minutes if m in self._minutes)
+            self._prune(self.minute_now())
+
+    # --- reading -------------------------------------------------------------
+
+    def unsaved_minutes(self, since: int) -> list[tuple[int, Minute]]:
+        """The minutes not yet in the database, from minute `since` on, oldest first.
+
+        Cheap enough for the event loop: under the lock it copies only the open
+        minutes (normally one or two) and takes references to closed ones, which no
+        longer change. Reading the result, however large, needs no lock.
+        """
+        with self._lock:
+            closed_through = self._closed_through
+            picked = sorted(
+                (minute, cells)
+                for minute, cells in self._minutes.items()
+                if minute >= since and minute not in self._saved
+            )
+            return [
+                (minute, _copy_minute(cells) if minute > closed_through else cells)
+                for minute, cells in picked
+            ]
+
+    def unsaved(self, names: Iterable[str], since: int) -> list[Measurement]:
+        """Measurements not yet in the database, from minute `since` on."""
+        wanted = set(names)
+        return [
+            Measurement(minute, name, a, b, cell)
+            for minute, cells in self.unsaved_minutes(since)
+            for name, by_dims in cells.items()
+            if name in wanted
+            for (a, b), cell in by_dims.items()
+        ]
+
+    def measurements(self) -> list[Measurement]:
+        """Everything held in memory, copied. For tests and diagnostics."""
+        with self._lock:
+            return [
+                Measurement(minute, name, a, b, cell.copy())
+                for minute, cells in self._minutes.items()
+                for name, by_dims in cells.items()
+                for (a, b), cell in by_dims.items()
+            ]
 
     def summary(self, name: str, window_s: float) -> dict[tuple[str, str], Stats]:
-        """Totals over the last `window_s` seconds, the current minute included."""
+        """Totals over the last `window_s` seconds of memory, the current minute included."""
         kind = SERIES[name].kind
+        since = self.minute_now() - max(1, math.ceil(window_s / 60)) + 1
         with self._lock:
-            grouped: dict[tuple[str, str], list[Cell]] = {}
-            for _minute, a, b, cell in self._cells(name, window_s):
-                grouped.setdefault((a, b), []).append(cell)
-            return {dims: _combine(kind, cells) for dims, cells in grouped.items()}
+            picked = [
+                (minute, cells.get(name))
+                for minute, cells in self._minutes.items()
+                if minute >= since
+            ]
+            copied = [
+                (minute, {dims: cell.copy() for dims, cell in by_dims.items()})
+                for minute, by_dims in picked
+                if by_dims
+            ]
+        grouped: dict[tuple[str, str], list[Cell]] = {}
+        for _minute, by_dims in sorted(copied, key=lambda item: item[0]):
+            for dims, cell in by_dims.items():
+                grouped.setdefault(dims, []).append(cell)
+        return {dims: _combine(kind, cells) for dims, cells in grouped.items()}
+
+
+def _copy_minute(cells: Minute) -> Minute:
+    return {
+        name: {dims: c.copy() for dims, c in by_dims.items()} for name, by_dims in cells.items()
+    }
 
 
 def _combine(kind: Kind, cells: list[Cell]) -> Stats:

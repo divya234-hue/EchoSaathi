@@ -46,3 +46,24 @@ call_events = Counter("call_events_total", "Transcripts and replies", ["event"])
 stt_reconnects = Counter("stt_reconnects_total", "Speech-to-text reconnections")
 stt_sessions = Gauge("stt_sessions_active", "Speech-to-text sessions running")
 exotel_hangups = Counter("exotel_hangups_total", "Phone hang-up requests", ["outcome"])
+
+# The metrics history (`app.services.metrics`): whether measurements reach the database.
+metrics_save_failures = Counter(
+    "metrics_save_failures_total",
+    "Failed attempts to save metric minutes or delete expired ones",
+    ["stage"],  # save, retention, shutdown
+)
+metrics_unsaved_minutes = Gauge(
+    "metrics_unsaved_minutes", "Metric minutes held only in memory, not yet saved"
+)
+metrics_dropped_minutes = Counter(
+    "metrics_dropped_minutes_total", "Unsaved metric minutes dropped to keep memory bounded"
+)
+metrics_last_save = Gauge(
+    "metrics_last_save_timestamp_seconds", "When metric minutes were last saved (Unix time)"
+)
+metrics_worker_restarts = Counter(
+    "metrics_worker_restarts_total",
+    "Metrics background tasks restarted after an unexpected error",
+    ["worker"],  # sampler, saver
+)

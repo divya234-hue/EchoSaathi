@@ -22,13 +22,19 @@ bun run test
 bun run build                     # includes the type check
 ```
 
-Against PostgreSQL instead of SQLite, with an empty database that the tests may
-overwrite:
+Against PostgreSQL instead of SQLite:
 
 ```bash
-TEST_DATABASE_URL=postgresql+asyncpg://postgres:test@localhost:5432/test \
+TEST_DATABASE_URL=postgresql+asyncpg://postgres:test@localhost:5432/postgres \
   uv run python -m unittest discover -s tests/platform -t .
 ```
+
+`TEST_DATABASE_URL` only names the server and the account. The tests never write to
+the database it names. Each run creates its own database
+(`echosaathi_test_<process>_<random>`), migrates it, empties its tables before
+each test, and drops it when the run ends. The account therefore needs permission
+to create databases (`CREATEDB`). A run that is killed can leave its database
+behind; any database named `echosaathi_test_…` is safe to drop.
 
 ## What is covered
 
@@ -42,7 +48,9 @@ TEST_DATABASE_URL=postgresql+asyncpg://postgres:test@localhost:5432/test \
 | Providers | `platform/test_providers.py`, `test_llm.py`, `test_tts.py`, `test_tts_stream.py` | Timeouts, retries, circuit breaker, cancellation, cache |
 | Phone calls | `platform/test_carrier.py`, `test_exotel.py` | Routing by number, timeouts, hangup, masked numbers |
 | Call privacy | `platform/test_call_privacy.py` | No call record while history is off, including changes during a call and a slow hangup; owners, earlier records, account deletion |
-| Measurements | `test_telemetry.py`, `platform/test_instrumentation.py` | Percentiles, fixed dimension values, thread safety, timing of replies and suggestions, how connections end, no personal data in measurements |
+| Measurements | `test_telemetry.py`, `platform/test_instrumentation.py`, `platform/test_disconnects.py` | Percentiles, fixed dimension values, thread safety, timing of replies and suggestions, how connections end (normal, abnormal, closed by the server) without counting as HTTP 500, a client that leaves early as 499, real 500s still counted, no personal data in measurements |
+| Metrics history | `platform/test_metrics_history.py`, `platform/test_metrics_api.py` | One row per minute and dimensions, saving after the grace period, no double counting on repeated saves or a retry after an unclear commit, adding to a minute saved before a restart, a failed save kept and retried, measurements during a save, late measurements, shutdown save, the background task, gauges sampled every minute, bounded memory during an outage, batched retention, the retention setting's limits, percentiles across database and memory, evenly spaced series, reads that leave the event loop free, safe 503, administrators only, 404 without accounts, refused windows and dimension values, no personal data stored |
+| Metrics reliability | `platform/test_metrics_reliability.py` | Gauges sampled while a save hangs, a hung save timed out and retried, a slow read answered with 503, reads served between chunks of a long catch-up, a crashed background task logged, counted and restarted with growing delays, no duplicate tasks on a second start, the Prometheus series for unsaved, dropped and failed saves, the shutdown log with the number of unsaved minutes, an admin read after a 12-hour outage that holds the event loop for under 50 ms, each PostgreSQL test run on its own database, no measurements left over from an earlier test |
 | Platform | `platform/test_platform.py` | Settings, log redaction, headers, migrations, health, metrics |
 | Web app | `web/src/test/` | Token refresh, reconnection, sign-in errors, reply states, microphone pause, navigation, settings, dashboard search, paging, deletion and failures |
 
@@ -54,6 +62,8 @@ Run on 20 December 2026.
 |---|---|
 | Backend, Windows 11, Python 3.14.10 | 347 tests: 346 passed, 1 skipped (the live API test); two runs in a row |
 | Backend after engineering phase 1, 21 December 2026, Windows 11 | 375 tests: 374 passed, 1 skipped; 91% of statements covered. Not yet repeated on Linux or PostgreSQL |
+| Backend after engineering phase 2, 21 December 2026, Windows 11, SQLite | 419 tests: 418 passed, 1 skipped; 91% of statements covered. **Not run against PostgreSQL**: no PostgreSQL server or Docker engine was available. The new queries were only compiled for PostgreSQL, not executed |
+| Backend after the phase 2 reliability fixes, 21 December 2026, Windows 11, SQLite | 437 tests: 436 passed, 1 skipped; 92% of statements covered. The reliability tests passed three runs in a row. **Still not run against PostgreSQL**, for the same reason: neither a server nor a running Docker engine was available, so the private test database setup is also untested there |
 | Backend, Linux container | The same 347 tests, two runs, same result |
 | Backend, PostgreSQL 17 | 112 platform tests passed; migrations match the models |
 | Statement coverage | 90% (63% before the upgrade, including the command-line tools that are now left out) |

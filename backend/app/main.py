@@ -9,12 +9,12 @@ from pathlib import Path
 from aiohttp import web
 
 import exotel
-from app.api import account, admin, auth, system
+from app.api import account, admin, auth, metrics, system
 from app.context import CONTEXT, build_context
 from app.core.config import Settings
 from app.core.env import BACKEND_DIR
 from app.core.errors import NotFound
-from app.middleware import MIDDLEWARES
+from app.middleware import MIDDLEWARES, remember_status
 from app.websocket.handler import ws_handler
 
 log = logging.getLogger(__name__)
@@ -47,8 +47,10 @@ async def unknown_api(_request: web.Request) -> web.StreamResponse:
 async def _lifecycle(app: web.Application) -> AsyncIterator[None]:
     threads = ThreadPoolExecutor(PROVIDER_THREADS, thread_name_prefix="provider")
     asyncio.get_running_loop().set_default_executor(threads)
+    await app[CONTEXT].metrics.start()
     yield
     await app[CONTEXT].cleanup.drain(CLEANUP_TIMEOUT_S)
+    await app[CONTEXT].metrics.stop()  # saves what is left, before the database closes
     accounts = app[CONTEXT].accounts
     if accounts is not None:
         await accounts.database.close()
@@ -63,7 +65,8 @@ def make_app(settings: Settings | None = None, static: Path = WEB) -> web.Applic
     app[CONTEXT] = build_context(settings or Settings.from_env())
     app.cleanup_ctx.append(_lifecycle)
     app.on_shutdown.append(_close_calls)
-    for module in (auth, account, admin, system):
+    app.on_response_prepare.append(remember_status)
+    for module in (auth, account, admin, metrics, system):
         app.add_routes(module.routes)
     app.router.add_route("*", "/api/{path:.*}", unknown_api)
     app.router.add_get("/ws", ws_handler)

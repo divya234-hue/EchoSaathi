@@ -80,6 +80,8 @@ class Settings(BaseModel):
     ws_max_connections_per_user: int = Field(default=3, ge=1)
     ws_max_session_s: int = Field(default=3600, ge=60)
     exotel_max_calls: int = Field(default=1, ge=1)
+    # Days of per-minute metrics kept in the database for the admin metrics API.
+    metrics_retention_days: int = Field(default=14, ge=1, le=90)
 
     @property
     def production(self) -> bool:
@@ -144,6 +146,7 @@ class Settings(BaseModel):
             "ws_max_connections_per_user",
             "ws_max_session_s",
             "exotel_max_calls",
+            "metrics_retention_days",
         ):
             if env.get(field.upper()):
                 values[field] = env[field.upper()]

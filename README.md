@@ -406,7 +406,7 @@ All settings and their defaults are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#s
 | `/api/auth/*` | Register, sign in, refresh and sign out | Public, rate-limited |
 | `/api/me`, `/api/conversations`, `/api/phone-calls` | Your settings, history and phone calls | Signed-in user |
 | `/api/ws-ticket` | Single-use ticket for opening the WebSocket | Signed-in user |
-| `/api/admin/*` | Users and phone routes | Administrator |
+| `/api/admin/*` | Users, phone routes and per-minute metrics history (`/api/admin/metrics`) | Administrator |
 | `/ws` | Live conversation; `?mode=talk` uses the browser's audio | Ticket or access token |
 | `/exotel/ws` | Exotel media stream | `EXOTEL_WS_TOKEN` |
 | `/healthz`, `/readyz` | Health checks | Public |
@@ -439,11 +439,11 @@ bun run test
 bun run build
 ```
 
-**Latest verified run**, 20 December 2026, Windows 11 with Python 3.14.10:
+**Latest verified run**, 21 December 2026, Windows 11 with Python 3.14.10:
 
 | Suite | Result |
 |---|---|
-| Backend | 375 tests: 374 passed, 1 skipped (the live API test); 91% of statements covered, excluding manual tools |
+| Backend | 437 tests: 436 passed, 1 skipped (the live API test); 92% of statements covered, excluding manual tools. On SQLite; the metrics history has not yet been tested on PostgreSQL |
 | Frontend | 47 tests passed |
 
 A load test with 50 simultaneous simulated calls on one development machine had no errors. It excludes real provider delays. Methods, figures and what was **not** tested, including real provider and phone calls since the latest changes, are in [docs/TESTING.md](docs/TESTING.md).

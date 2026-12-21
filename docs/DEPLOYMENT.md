@@ -115,6 +115,7 @@ Set these in `backend/.env` or the environment; the environment wins. Flags acce
 | `REFRESH_TOKEN_TTL_S` | `1209600` (14 days) | How long a sign-in lasts without use |
 | `DATABASE_URL` | SQLite file in `backend/data/` | Set by `compose.yaml` |
 | `DATABASE_POOL_SIZE` | `5` | PostgreSQL connections |
+| `METRICS_RETENTION_DAYS` | `14` | Days of per-minute metrics kept in the database, from 1 to 90. Checked at startup |
 
 ### Calls
 
@@ -189,6 +190,12 @@ docker compose exec -T database pg_restore -U echosaathi -d echosaathi --clean <
 Try a restore before you rely on it; these commands have not been tested with this
 project. Backups contain conversations, so encrypt them and limit access.
 
+The dump includes the metrics history (`metric_minutes`, `metric_flushes`). It
+holds no personal data and nothing depends on it, so losing it loses charts only.
+To leave it out, add `--exclude-table-data=metric_minutes
+--exclude-table-data=metric_flushes` to `pg_dump`; the tables are then restored
+empty and fill again from the next minute.
+
 ## Monitoring
 
 - `/healthz` for liveness and `/readyz` for readiness. The image checks `/readyz`.
@@ -203,14 +210,108 @@ project. Backups contain conversations, so encrypt them and limit access.
   `stt_reconnects_total`, `stt_sessions_active` and `exotel_hangups_total`.
   Their definitions are in
   [AI_ENGINEERING_UPGRADE_PLAN.md](AI_ENGINEERING_UPGRADE_PLAN.md#4-metrics-definitions-and-schema).
+  In `http_requests_total`, a page WebSocket counts as `101` however it ends, and
+  `499` is a request whose client left before any answer was sent. Neither is a
+  server error.
+- `/api/admin/metrics` for administrators: see [Metrics history](#metrics-history).
 - Logs are JSON on standard output in production. Join entries by `request_id`
   or `connection_id`. No dashboards or alerts are provided.
 
+## Metrics history
+
+The server saves the measurements behind the engineering dashboard to the
+database, one row per minute, series and pair of dimension values, and keeps them
+for `METRICS_RETENTION_DAYS` days. This needs accounts (`AUTH_REQUIRED=1`):
+without a database the server keeps two hours in memory and the API is off.
+
+**What is stored.** The table `metric_minutes` holds counts, sums, maxima, the
+last level of gauges and a 41-bucket latency histogram. The series names and
+dimension values come from a fixed list in `backend/app/core/telemetry.py`;
+anything else is stored as `other`. There are no user IDs, email addresses, phone
+numbers, conversation IDs, languages, transcripts, replies or error messages, and
+no link to the users table. `metric_flushes` records which minutes this process
+has saved, so that a retry cannot count a minute twice.
+
+**Migration.** Revision `0002` adds both tables and changes no existing table.
+With Compose the `migrate` service applies it before the app starts. Without
+containers run `uv run --no-dev alembic upgrade head`. A SQLite database is
+upgraded when the server starts. PostgreSQL is never upgraded by the server: if
+the migration was skipped, saving fails, the failure is logged once a minute as
+`metrics.save_failed`, and the unsaved minutes stay in memory (see below).
+
+**How saving works.** Two background tasks wake a few seconds after each minute
+starts. The sampler records the level of each gauge (`pages_open`,
+`stt_sessions`, `phone_calls_active`) so that every minute has one; it never uses
+the database, so it keeps going when the database is slow or down. The saver
+saves the minutes that ended at least two minutes ago, 30 minutes per transaction,
+each transaction limited to 20 seconds. A minute that already has a row, for
+example from before a restart, is added to. If either task fails unexpectedly it
+is logged as `metrics.worker_failed` and restarted after 1, 2, 4 … seconds, at
+most a minute. Saving never holds up calls: measurements go to memory, and the
+database work happens outside the lock that recording uses.
+
+**Durability.** A measurement is only durable once its minute has been saved.
+
+| Situation | What happens to measurements |
+|---|---|
+| Normal running | Saved 2 to 3 minutes after the minute ends |
+| Database unavailable | Kept in memory and retried every minute. Up to 12 hours of unsaved minutes are kept; after that the oldest minute is dropped each minute |
+| Database back | The backlog is saved within a minute or two, oldest first |
+| Clean stop | Everything, including the current minute, is saved within 10 seconds. If that fails, it is lost, and the log says how many minutes (`metrics.shutdown_save_failed`) |
+| Crash, power loss or forced kill | Every unsaved minute is lost: normally the last 3 minutes, during a database outage up to 12 hours |
+
+A clean stop first ends calls and lets their saves finish (up to 15 seconds),
+then saves the metrics (up to 10 seconds). `compose.yaml` allows 30 seconds
+before the container is killed; a shorter grace period loses the last minutes.
+
+**Watching it.** Prometheus series, without per-user labels:
+
+| Series | Meaning |
+|---|---|
+| `metrics_unsaved_minutes` | Minutes held only in memory. Normally 3 or less; growing means saving fails |
+| `metrics_last_save_timestamp_seconds` | When minutes were last saved. Older than a few minutes means the history is stale |
+| `metrics_save_failures_total{stage}` | Failed saves (`save`), deletions (`retention`) and shutdown saves (`shutdown`) |
+| `metrics_dropped_minutes_total` | Unsaved minutes dropped to keep memory bounded. Any increase is lost data |
+| `metrics_worker_restarts_total{worker}` | Restarts of the `sampler` or `saver` task after an unexpected error |
+
+The same events are logged: `metrics.save_failed`, `metrics.retention_failed` and
+`metrics.shutdown_save_failed` with the number of unsaved minutes, and
+`telemetry.unsaved_minutes_dropped`. The API's `unsaved_minutes` and
+`dropped_minutes` show the same for the current process. Saved minutes are kept in
+memory for two hours.
+
+**Retention.** Rows older than the retention are deleted at startup and then once
+a day, an hour of minutes per transaction. Deletion only touches saved rows, and
+the shortest retention is one day.
+
+**Reading it.** Two endpoints, for administrators only (checked by the server;
+everyone else gets 401 or 403, and 404 when accounts are off):
+
+| Request | Returns |
+|---|---|
+| `GET /api/admin/metrics?window=1h` | Every series over the window, by dimension pair |
+| `GET /api/admin/metrics/series?name=llm_latency&window=24h&a=suggest&b=ok` | One series as evenly spaced points; `a` and `b` are optional filters |
+
+A read waits at most 10 seconds, for the saver and the database together, and then
+answers 503. `window` is one of `1h`, `6h`, `24h`, `7d` and `14d`. Points are 1, 5, 15, 60 or
+180 minutes apart, so a series has at most 168 points. The window includes the
+current minute, which is incomplete. Timings are in milliseconds. `p50_ms` and
+`p95_ms` are read from the histogram, so each is an upper estimate up to 25% above
+the true value and never above the maximum; they are left out (`null`) when a group
+has fewer than 20 values. Gauge `average` is the mean of the level at the end of
+each minute. An unknown window, series or dimension value is refused with 422. If
+the database cannot be read the answer is 503 `metrics_unavailable`.
+
+**Recovery.** The history is not needed to run. If the tables are damaged, stop
+the server, empty or drop and recreate them (`alembic downgrade 0001` then
+`alembic upgrade head`; this deletes only the metric tables), and start it again.
+
 ## Scaling
 
-**Run one copy.** Live calls, WebSocket tickets and rate limits are in that
-process's memory, so a second copy behind the same address would break sign-in to
-calls and phone routing. Measured capacity on one development machine is in
+**Run one copy.** Live calls, WebSocket tickets, rate limits and the unsaved
+minutes of metrics are in that process's memory, so a second copy behind the same
+address would break sign-in to calls and phone routing. Two copies saving the same
+metrics minute could also lose one copy's counts. Measured capacity on one development machine is in
 [TESTING.md](TESTING.md#load-test). To serve separate groups, run separate
 deployments.
 

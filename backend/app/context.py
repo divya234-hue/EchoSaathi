@@ -13,6 +13,7 @@ from app.db.engine import Database
 from app.services.admin import AdminService
 from app.services.auth import AuthService
 from app.services.history import HistoryService
+from app.services.metrics import MetricsHistory
 from app.websocket.registry import PageRegistry
 
 
@@ -34,6 +35,7 @@ class Context:
     limiter: RateLimiter = field(default_factory=RateLimiter)
     tickets: TicketStore = field(default_factory=TicketStore)
     cleanup: Cleanup = field(default_factory=Cleanup)
+    metrics: MetricsHistory = field(default_factory=lambda: MetricsHistory(None, 14))
 
     def require_accounts(self) -> Accounts:
         if self.accounts is None:
@@ -58,4 +60,7 @@ def build_context(settings: Settings) -> Context:
         settings,
         PageRegistry(settings.ws_max_connections_per_user, settings.exotel_max_calls),
         accounts,
+        metrics=MetricsHistory(
+            accounts.database if accounts else None, settings.metrics_retention_days
+        ),
     )

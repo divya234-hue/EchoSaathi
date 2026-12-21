@@ -101,10 +101,12 @@ async def ws_handler(request: web.Request) -> web.StreamResponse:
         log.debug("ws.client_left")  # mid-message; cleanup below is all that remains
     finally:
         context.pages.remove(call)
-        # Before the cleanup: a page that left cancels this handler at that await.
-        telemetry.record("ws_closes", a=close_outcome(ws.close_code, call.closed_by_server))
+        # Before the cleanup, which continues by itself: when the page has left,
+        # aiohttp cancels this handler at that await and nothing after it runs.
+        outcome = close_outcome(ws.close_code, call.closed_by_server)
+        telemetry.record("ws_closes", a=outcome)
+        log.info("ws.disconnected", extra={"code": ws.close_code, "outcome": outcome})
         await context.cleanup.run(call.close())
-        log.info("ws.disconnected", extra={"code": ws.close_code})
     return ws
 
 

@@ -183,6 +183,9 @@ own caveats (synthetic speech, eight clips).
 
 ### Storage
 
+As built in phase 2, the schema and windows differ from this proposal; see
+[Phase 2](#phase-2-metrics-storage-and-api-done-21-december-2026).
+
 1. **In memory** (`app/core/telemetry.py`): one record per minute per series, kept
    for 24 hours. Each record holds count, sum, maximum and counts in fixed latency
    buckets. Bucket bounds grow by a factor of 1.25 from 10 ms to 60 s, so a
@@ -497,8 +500,9 @@ parts of `call.py` only lightly.
 
 ### Phase 1: instrumentation (done, 21 December 2026)
 
-`backend/app/core/telemetry.py` keeps every series per minute in memory for 24
-hours, with the dimension values fixed in code. Recording never raises and never
+`backend/app/core/telemetry.py` keeps every series per minute in memory (24 hours
+in phase 1; two hours once saved since phase 2), with the dimension values fixed in
+code. Recording never raises and never
 waits, and it is thread-safe. Each series with a Prometheus twin updates both.
 Nothing is stored in the database yet, and no frontend or schema file changed.
 
@@ -528,3 +532,76 @@ Differences from the plan:
 - **Exotel hang-ups** count as `skipped` when hang-up is not configured.
 
 Not measured yet: M3, M9 and M16 (translation, phase 4) and M15 (evaluation, phase 6).
+
+### Review fixes before phase 2 (21 December 2026)
+
+- **H1.** A page WebSocket was recorded as an HTTP 500 however it ended, because
+  aiohttp cancels the handler when the page leaves. The middleware now records the
+  status already sent (`101` for a WebSocket, via `on_response_prepare`) and `499`
+  for a request whose client left before any answer. Real server errors are still
+  `500`. Labels are unchanged; `499` is a new value of `status`.
+- **M3.** `ws.disconnected` is now logged, with the outcome, before the cleanup
+  await at which aiohttp cancels the handler, so it is logged for normal closes too.
+- Tests: `platform/test_disconnects.py`. Four of its five tests fail without the fix.
+
+### Phase 2: metrics storage and API (done, 21 December 2026)
+
+Operational details (migration, outage behaviour, retention, backup, recovery and
+the API) are in [DEPLOYMENT.md](DEPLOYMENT.md#metrics-history).
+
+| Part | Where |
+|---|---|
+| Tables `metric_minutes` and `metric_flushes`, revision `0002` | `backend/app/db/models.py`, `backend/migrations/versions/0002_metric_minutes.py` |
+| Closing, saving and bounded memory | `backend/app/core/telemetry.py` |
+| Background task, gauge sampling, retention, reads | `backend/app/services/metrics.py` |
+| `GET /api/admin/metrics`, `GET /api/admin/metrics/series` | `backend/app/api/metrics.py` |
+| `METRICS_RETENTION_DAYS` (default 14, 1 to 90) | `backend/app/core/config.py` |
+
+Differences from section 4 and section 6:
+
+- **Schema.** `minute` is a `BIGINT` count of UTC minutes, so grouping into steps is
+  integer division on both databases. The histogram is 41 integer columns
+  (`b00`…`b40`) with `bucket_version`, not JSON, so the database adds up a 14-day
+  window without sending rows to Python. Columns are `count`, `sum_value`,
+  `max_value` and `last_value`, so gauges fit the same row: for gauges `count` is
+  the number of samples and `last_value` the level at the end of the minute.
+- **Retries.** `metric_flushes` holds one marker per saved minute per process,
+  written in the same transaction, so a retry after a commit with an unclear
+  outcome does not add the minute twice.
+- **Routes.** `/api/admin/metrics` (not `/summary`) returns every series by
+  dimension pair: counts; average, maximum, p50 and p95 for timings; current, peak
+  and average for gauges. `/api/admin/metrics/series` takes `name` and optional `a`
+  and `b`; the step follows from the window (1h, 6h, 24h, 7d, 14d → 1, 5, 15, 60,
+  180 minutes). Failure rates and grouping for the dashboard are left to phase 3,
+  which can compute them from the counts. Invalid input is refused with 422, as
+  elsewhere in the API.
+- **Memory.** Saved minutes are kept for two hours; unsaved minutes for up to 12
+  hours while the database is unavailable, then the oldest are dropped with a
+  warning. The window always includes the current, incomplete minute.
+
+Not verified: PostgreSQL. No PostgreSQL server or Docker engine was available, so
+the new code ran on SQLite only; the queries were compiled for PostgreSQL but not
+executed. Run the suite with `TEST_DATABASE_URL` before relying on it there.
+
+### Phase 2 reliability fixes (21 December 2026)
+
+From the read-only audit of phase 2. Tests are in
+`backend/tests/platform/test_metrics_reliability.py`.
+
+| Audit finding | Change |
+|---|---|
+| A hung database stopped gauge sampling and saving, and admin reads waited behind it | Gauges are sampled by their own task. Each saved chunk of up to 30 minutes is one transaction with a 20-second limit, and the lock is released between chunks. Retention deletes have a 30-second limit per slice. Reads wait at most 10 seconds, then return 503 |
+| A background task that crashed stopped silently | Both tasks are supervised: the error is logged with its stack trace, `metrics_worker_restarts_total` is increased, and the task restarts after 1, 2, 4 … up to 60 seconds. A second `start()` does not create more tasks |
+| Admin reads held the event loop for about half a second after a long outage | Adding up memory and building rows run in a worker thread; minutes are closed every minute even when saving fails. Measured worst stall after a 12-hour outage: about 25 ms, against 486 ms before |
+| Failed saves, the unsaved backlog and dropped minutes were not visible | Five new Prometheus series with fixed labels; the shutdown log gives the number of unsaved minutes |
+| The durability limits were not documented | [DEPLOYMENT.md](DEPLOYMENT.md#metrics-history) gives the normal delay, the 12-hour memory limit, loss on crash or forced stop, outage behaviour and the single-process limit |
+| PostgreSQL tests could see each other's metric rows and save markers | Each run creates and drops its own database on the test server and never writes to the database named in `TEST_DATABASE_URL`; tables are emptied before each test |
+
+Still open: the 30-second container stop is not measured end to end; a clock that
+steps backwards puts measurements into an earlier minute; a window longer than the
+retention returns partial data without saying so; `/readyz` does not check the
+migration revision; the metrics routes have no rate limit; each dropped minute logs
+its own warning. Running two copies of the backend can still lose counts.
+
+Not verified: PostgreSQL, again. No server and no running Docker engine were
+available, so the private test database setup and the queries are untested there.

@@ -1,5 +1,6 @@
 """Applied to every request: identity, logging, limits, errors and headers."""
 
+import asyncio
 import logging
 import re
 import time
@@ -56,6 +57,17 @@ def _error(request: web.Request, error: AppError) -> web.Response:
     return web.json_response(body, status=error.status, headers=error.headers)
 
 
+# The status of a response that was already sent when its handler was cancelled.
+PREPARED_STATUS = web.RequestKey("prepared_status", int)
+# What a request is recorded as when the client left before any answer was sent.
+CLIENT_CLOSED = 499
+
+
+async def remember_status(request: web.Request, response: web.StreamResponse) -> None:
+    """`on_response_prepare`: a WebSocket's 101 is known before its handler ends."""
+    request[PREPARED_STATUS] = response.status
+
+
 @web.middleware
 async def observe(request: web.Request, handler: Handler) -> web.StreamResponse:
     supplied = request.headers.get("X-Request-ID", "")
@@ -70,6 +82,11 @@ async def observe(request: web.Request, handler: Handler) -> web.StreamResponse:
         return response
     except web.HTTPException as error:
         status = error.status
+        raise
+    except asyncio.CancelledError:
+        # aiohttp cancels the handler when the client goes away, which is how every
+        # WebSocket ends. That is not a server error.
+        status = request.get(PREPARED_STATUS, CLIENT_CLOSED)
         raise
     finally:
         route, elapsed = _route(request), time.monotonic() - started
