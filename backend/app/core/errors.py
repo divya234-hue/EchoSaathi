@@ -54,8 +54,12 @@ class RateLimited(AppError):
 class ProviderError(RuntimeError):
     """A speech, language or telephony provider failed. For logs, never for users."""
 
-    def __init__(self, provider: str, reason: str, *, retryable: bool = True) -> None:
+    def __init__(
+        self, provider: str, reason: str, *, retryable: bool = True, timeout: bool = False
+    ) -> None:
         super().__init__(f"{provider}: {reason}")
         self.provider = provider
         self.reason = reason
         self.retryable = retryable
+        # Set from the exception's type where it is caught, never guessed from `reason`.
+        self.timeout = timeout

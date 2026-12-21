@@ -647,3 +647,41 @@ the series endpoint is unchanged.
 
 Tests: `backend/tests/platform/test_metrics_persistence.py` and the web tests for
 the page. Not verified: PostgreSQL.
+
+### Phase 3 audit fixes (21 December 2026)
+
+The read-only audit of phase 3 found two medium issues and several low ones.
+
+- **M1, backlog read per window.** The overview's `unsaved_minutes` counts only the
+  minutes inside the window, so a 1-hour window showed about 60 during a 10-hour
+  outage. `persistence.unsaved_minutes` now gives the whole backlog
+  (`store.unsaved_count()`, the same as `metrics_unsaved_minutes`). The page uses
+  it for the card, the warning and "Metrics saving". The top-level field is
+  unchanged and documented as windowed.
+- **M2, no warning when the database is down.** The page cannot load during an
+  outage, so the warning has to come from outside it. Alert rules and a scrape
+  job are in `deploy/prometheus`: save failures, backlog growth, a stale or missing
+  save, dropped minutes, task restarts and the scrape itself. They are examples:
+  not deployed, and not run through `promtool`.
+- **Fewer requests.** The series endpoint accepts comma lists in `a` and `b` and
+  adds the values up (backward compatible: one value works as before). The
+  provider chart makes 2 requests instead of 5, so each refresh makes 4 instead
+  of 7.
+- **Page behaviour.** Warnings are keyed by kind and hold no counts; changing the
+  window clears an old error; refresh and retry do nothing while a request runs;
+  the page refreshes when the tab comes back with figures over a minute old.
+- **Timeouts.** `ProviderError` carries `timeout`, set from the exception's type
+  where it is caught (`requests.Timeout`, `TimeoutError`), never from its name. A
+  language model answer that arrives after its deadline counts as a timeout and
+  a breaker failure, and is not used.
+- **Readiness.** `/readyz` also checks that the database is at the newest migration
+  and answers 503 `schema: outdated` if not.
+- **Stopping.** aiohttp's connection shutdown is limited to 3 seconds (its default
+  is 60) and the background drain to 12, so the worst case, with the 10-second
+  metrics save, is 25 seconds, within the 30-second grace period.
+- **Label lists.** Tests keep the save stages and worker names used in the code
+  equal to their allowlists, the alert rules to the exported metrics, and the
+  dashboard's dimension values to the server's.
+
+Not verified: PostgreSQL (no server, binaries or Docker engine available), a real
+container stop, and the alert rules in a running Prometheus.

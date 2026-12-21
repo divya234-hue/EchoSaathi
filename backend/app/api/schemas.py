@@ -56,8 +56,9 @@ class MetricsQuery(RequestBody):
 
 class MetricSeriesQuery(MetricsQuery):
     name: Annotated[str, Field(max_length=32)]
-    a: Annotated[str, Field(max_length=24)] = ""
-    b: Annotated[str, Field(max_length=24)] = ""
+    # One value, or several joined by commas (`b=failed,timeout`), added up together.
+    a: Annotated[str, Field(max_length=96)] = ""
+    b: Annotated[str, Field(max_length=96)] = ""
 
     @model_validator(mode="after")
     def _declared(self) -> Self:
@@ -65,7 +66,12 @@ class MetricSeriesQuery(MetricsQuery):
         if series is None:
             raise ValueError("unknown series")
         for value, allowed in ((self.a, series.a), (self.b, series.b)):
-            if value and value not in (*allowed, OTHER):
+            if not value:
+                continue
+            values = value.split(",")
+            if len(set(values)) != len(values):
+                raise ValueError("a dimension value is repeated")
+            if any(v not in (*allowed, OTHER) for v in values):
                 raise ValueError("unknown dimension value for this series")
         return self
 

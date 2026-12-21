@@ -10,6 +10,7 @@ from prometheus_client import generate_latest
 from app.api.security import bearer_token
 from app.context import CONTEXT
 from app.core.errors import NotFound, Unauthorized
+from app.db.engine import expected_revision
 
 log = logging.getLogger(__name__)
 routes = web.RouteTableDef()
@@ -30,11 +31,21 @@ async def readyz(request: web.Request) -> web.Response:
     if accounts is None:
         return web.json_response({"status": "ok", "database": "disabled"})
     try:
-        await asyncio.wait_for(accounts.database.ping(), READY_TIMEOUT_S)
+        async with asyncio.timeout(READY_TIMEOUT_S):
+            await accounts.database.ping()
+            revision = await accounts.database.schema_revision()
+        # Cached after the first call; the first reads the migration files.
+        expected = await asyncio.to_thread(expected_revision)
     except Exception:
         log.exception("readiness.database_failed")
         return web.json_response({"status": "unavailable", "database": "failed"}, status=503)
-    return web.json_response({"status": "ok", "database": "ok"})
+    if revision != expected:
+        # Serving with an older schema fails on the first query that needs the new
+        # one, so the server is not ready. Revisions go to the log, not the answer.
+        log.error("readiness.schema_outdated", extra={"found": revision, "expected": expected})
+        body = {"status": "unavailable", "database": "ok", "schema": "outdated"}
+        return web.json_response(body, status=503)
+    return web.json_response({"status": "ok", "database": "ok", "schema": "ok"})
 
 
 @routes.get("/metrics")

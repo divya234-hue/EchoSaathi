@@ -177,7 +177,7 @@ class LanguageModelTest(unittest.TestCase):
         self.assertEqual(self.outcomes(), {("llm.summary", "ok"): 1})
 
     def test_timeouts_failures_and_skips_are_told_apart(self):
-        timeout = ProviderError("llm", "ReadTimeout", retryable=False)
+        timeout = ProviderError("llm", "ReadTimeout", retryable=False, timeout=True)
         self.assertIsNone(self.client.ask(Scripted(timeout), [], 10, 5, purpose="suggest"))
         self.assertIsNone(self.client.ask(Scripted(), [], 10, 5, purpose="suggest"))  # open
         refused = ProviderError("llm", "HTTP 401", retryable=False)

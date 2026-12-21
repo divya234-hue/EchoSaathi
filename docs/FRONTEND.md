@@ -145,7 +145,7 @@ its terms come from the server's series; only the menu label is translated.
 
 | Part | What it shows |
 |---|---|
-| Overview | Speech-to-text sessions and open pages now, with the window's peak; language model and speech synthesis requests; provider failures and their share; unsaved metric minutes; the last successful save, as minutes ago by the server's clock, marked when it is over 5 minutes old |
+| Overview | Speech-to-text sessions and open pages now, with the window's peak; language model and speech synthesis requests; provider failures and their share; unsaved metric minutes, the whole backlog from `persistence` (an older server's windowed count is labelled "in this window"); the last successful save, as minutes ago by the server's clock, marked when it is over 5 minutes old |
 | Performance | Count, average, p50, p95 and maximum for speech-to-text, first audio, reply queue wait and transcript to suggestions, and for the language model by purpose and outcome; a latency chart (average and p95) for any of them |
 | Reliability | Provider requests by outcome, with a chart of served against failed for one provider; how page connections ended; unsaved and dropped minutes, failed saves and deletions, and task restarts, labelled as counts since the server started |
 
@@ -154,6 +154,14 @@ percentiles are blank below 20 values, with the reason for screen readers; figur
 from one window are never shown under another; a failed refresh keeps the last
 figures and says when they are from. Charts are an image with a summary, plus a
 "Show the numbers" table. Wide tables scroll inside a focusable, named frame.
+
+Requests: four per load or refresh (the overview, one latency series, and the
+provider chart as two comma-list requests, `b=ok,cached` and
+`b=failed,timeout,gave_up`). Refresh and "Try again" are marked `aria-disabled`
+and do nothing while a request runs; the one-minute timer skips its tick then too.
+Coming back to the tab refreshes at once if the figures are over a minute old.
+Changing the window clears the old window's error. Warnings are keyed by kind and
+hold no counts, so a refresh that changes a count does not announce them again.
 
 ## 4. The live call
 
@@ -194,7 +202,7 @@ problems, and no screen reader or person who depends on one has tried the app.
 
 ## 6. Tests and what is missing
 
-`web/src/test/` has 73 tests: run `bun run test`. They cover sign-in errors, reply
+`web/src/test/` has 82 tests: run `bun run test`. They cover sign-in errors, reply
 states, pausing, reconnection, following the transcript, the summary, navigation,
 dialogs, filters, paging and the engineering metrics page. Layout, contrast and focus rings need a real browser and
 were checked with temporary scripts that are not in the repository.

@@ -51,7 +51,10 @@ export type MetricsMeta = {
   from: string;
   to: string;
   generated_at: string;
-  /** Minutes held only in the server's memory, not yet in the database. */
+  /**
+   * Unsaved minutes inside this window only. For the whole backlog, which is what a
+   * restart would lose, read `persistence.unsaved_minutes`.
+   */
   unsaved_minutes: number;
   /** Minutes dropped since the server started, because saving fell 12 hours behind. */
   dropped_minutes: number;
@@ -91,6 +94,11 @@ export type MetricsPersistence = {
   database: boolean;
   save_failures: { save: number; retention: number; shutdown: number };
   worker_restarts: { sampler: number; saver: number };
+  /**
+   * Every minute held only in memory, whatever the window: what a restart would lose.
+   * Absent from servers older than this field.
+   */
+  unsaved_minutes?: number;
   /** Null until the first successful save in this process. */
   last_saved_at: string | null;
 };

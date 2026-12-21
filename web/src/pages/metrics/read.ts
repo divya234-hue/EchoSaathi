@@ -105,7 +105,7 @@ export function llmRows(overview: MetricsOverview): TimingRow[] {
   });
 }
 
-export type Warning = { tone: "problem" | "info"; text: string };
+export type Warning = { kind: "stale" | "dropped" | "behind"; tone: "problem" | "info"; text: string };
 
 /** Whole minutes from `earlier` to `later`, both ISO times. */
 export function minutesBetween(earlier: string, later: string): number {
@@ -122,25 +122,53 @@ export function savingStale(meta: MetricsMeta, saving: MetricsPersistence | unde
   return minutesBetween(since, meta.generated_at) > SAVING_BEHIND_MINUTES;
 }
 
-/** What the server says about how complete these figures are. */
-export function warnings(meta: MetricsMeta, saving?: MetricsPersistence): Warning[] {
+export type Backlog = {
+  minutes: number;
+  /** "process": every unsaved minute. "window": an older server's count, inside the window only. */
+  scope: "process" | "window";
+};
+
+/**
+ * Minutes held only in the server's memory: what a restart would lose. The whole
+ * backlog when the server reports it; otherwise the part inside this window, which
+ * undercounts a long outage, and says so.
+ */
+export function backlog(overview: MetricsMeta & { persistence?: MetricsPersistence }): Backlog {
+  const minutes = overview.persistence?.unsaved_minutes;
+  return typeof minutes === "number"
+    ? { minutes, scope: "process" }
+    : { minutes: overview.unsaved_minutes, scope: "window" };
+}
+
+/**
+ * What the server says about how complete these figures are. The text holds no
+ * counts, so a refresh that changes a count does not make a screen reader announce
+ * the warning again; the counts are under "Metrics saving".
+ */
+export function warnings(
+  meta: MetricsMeta & { persistence?: MetricsPersistence },
+  saving?: MetricsPersistence,
+): Warning[] {
   const found: Warning[] = [];
   if (saving && savingStale(meta, saving))
     found.push({
+      kind: "stale",
       tone: "problem",
       text: saving.last_saved_at
-        ? `No metrics have been saved for ${count(minutesBetween(saving.last_saved_at, meta.generated_at), "minute")}. Saving may be stuck; see "Metrics saving" below.`
-        : `No metrics have been saved since the server started ${count(minutesBetween(saving.process_started_at, meta.generated_at), "minute")} ago. Saving may be stuck; see "Metrics saving" below.`,
+        ? 'Metrics have not been saved for longer than usual. Saving may be stuck; see "Metrics saving" below.'
+        : 'No metrics have been saved since the server started. Saving may be stuck; see "Metrics saving" below.',
     });
   if (meta.dropped_minutes > 0)
     found.push({
+      kind: "dropped",
       tone: "problem",
-      text: `${count(meta.dropped_minutes, "minute")} of measurements were dropped since the server started, because the database was unavailable for over 12 hours. Totals that include that time are too low.`,
+      text: 'Some measurements were dropped since the server started, because the database was unavailable for over 12 hours. Totals that include that time are too low. The count is under "Metrics saving" below.',
     });
-  if (meta.unsaved_minutes > SAVING_BEHIND_MINUTES)
+  if (backlog(meta).minutes > SAVING_BEHIND_MINUTES)
     found.push({
+      kind: "behind",
       tone: "problem",
-      text: `Saving is behind: ${count(meta.unsaved_minutes, "minute")} are held only in the server's memory. They are included here, but a restart would lose them.`,
+      text: 'Saving is behind: measurements are held only in the server\'s memory. They are included here, but a restart would lose them. The count is under "Metrics saving" below.',
     });
   return found;
 }

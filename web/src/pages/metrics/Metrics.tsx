@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   api,
@@ -14,6 +14,7 @@ import { Notice } from "../../components/ui/Notice";
 import { useI18n } from "../../i18n";
 import { type ChartPoint, LineChart, type SeriesRequest, type SeriesState, useSeries } from "./Chart";
 import {
+  backlog,
   clock,
   count,
   FAILED_OUTCOMES,
@@ -29,6 +30,7 @@ import {
   providerRows,
   SAVING_BEHIND_MINUTES,
   savingStale,
+  SERVED_OUTCOMES,
   share,
   type TimingRow,
   timingRows,
@@ -96,12 +98,16 @@ function Board() {
   const [busy, setBusy] = useState(true);
 
   const denied = error instanceof ApiError && error.status === 403;
+  // Read by the timers, which must not start a request while one is running.
+  const busyNow = useRef(true);
+  const settledAt = useRef(0);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` repeats the request
   useEffect(() => {
     // Refused once, asked no more: a timer that fires late must not ask again.
     if (denied) return;
     let current = true;
+    busyNow.current = true;
     setBusy(true);
     api
       .metrics(window)
@@ -111,26 +117,47 @@ function Board() {
         setError(null);
       })
       .catch((reason) => current && setError(reason))
-      .finally(() => current && setBusy(false));
+      .finally(() => {
+        if (!current) return;
+        busyNow.current = false;
+        settledAt.current = Date.now();
+        setBusy(false);
+      });
     return () => {
       current = false;
     };
   }, [window, version, denied]);
 
-  // New figures every minute while the page is in view; none once access is refused.
+  /** Ask again, unless a request is already running. */
+  const refresh = useCallback(() => {
+    if (!busyNow.current) setVersion((n) => n + 1);
+  }, []);
+
+  // New figures every minute while the page is in view, and at once on coming back
+  // to a page whose figures are older than that. None once access is refused.
   useEffect(() => {
     if (denied) return;
     const timer = setInterval(() => {
-      if (!document.hidden) setVersion((n) => n + 1);
+      if (!document.hidden) refresh();
     }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [denied]);
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - settledAt.current >= REFRESH_MS) refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [denied, refresh]);
 
   if (denied) return <Denied />;
 
   // Figures from another window are never shown under this one's name.
   const overview = loaded?.window === window ? loaded.overview : null;
-  const refresh = () => setVersion((n) => n + 1);
+  const choose = (value: MetricWindow) => {
+    setError(null); // an error about the old window says nothing about the new one
+    setWindow(value);
+  };
 
   return (
     <div className="metrics" aria-busy={busy}>
@@ -150,7 +177,7 @@ function Board() {
                   name="metrics-window"
                   value={value}
                   checked={window === value}
-                  onChange={() => setWindow(value)}
+                  onChange={() => choose(value)}
                 />
                 <span>{WINDOW_NAMES[value]}</span>
               </label>
@@ -163,7 +190,7 @@ function Board() {
               ? "Loading…"
               : overview && `Updated ${clock(overview.generated_at)}`}
           </p>
-          <button type="button" className="btn" aria-disabled={busy} onClick={() => !busy && refresh()}>
+          <button type="button" className="btn" aria-disabled={busy} onClick={refresh}>
             <Icon name="refresh" />
             Refresh
           </button>
@@ -171,7 +198,7 @@ function Board() {
       </div>
 
       {error !== null && (
-        <Notice tone="problem" action={{ label: "Try again", run: refresh }}>
+        <Notice tone="problem" action={{ label: "Try again", run: refresh, disabled: busy }}>
           {failureText(error)}
           {overview && ` The figures below are from ${clock(overview.generated_at)}.`}
         </Notice>
@@ -206,7 +233,7 @@ function Figures({ overview, version }: { overview: MetricsOverview; version: nu
   return (
     <>
       {warnings(overview, overview.persistence).map((warning) => (
-        <Notice key={warning.text} tone={warning.tone}>
+        <Notice key={warning.kind} tone={warning.tone}>
           {warning.text}
         </Notice>
       ))}
@@ -289,9 +316,12 @@ function Cards({ overview }: { overview: MetricsOverview }) {
     total(providers, (g) => g.a === "tts" && (!outcomes || outcomes.includes(g.b)));
   const llmTotal = total(llm);
   const ttsTotal = tts();
-  const providerTotal = total(providers);
+  // Skipped requests were never sent (the provider was paused), so, as in the
+  // table below, they are not part of the failure share.
+  const providerTotal = total(providers, (g) => g.b !== "skipped");
   const failures = total(providers, inList(FAILED_OUTCOMES));
-  const unsaved = overview.unsaved_minutes;
+  const unsaved = backlog(overview);
+  const behind = unsaved.minutes > SAVING_BEHIND_MINUTES;
   const level = (value: number | undefined) => (value === undefined ? null : number(value));
   const peakText = (series: typeof stt) => {
     const highest = peak(series);
@@ -327,8 +357,8 @@ function Cards({ overview }: { overview: MetricsOverview }) {
           providerTotal === null
             ? "Not reported"
             : providerTotal === 0
-              ? "No provider requests in this window"
-              : `${share(failures ?? 0, providerTotal)} of ${count(providerTotal, "request")}: failed, timed out or gave up`
+              ? "No provider requests sent in this window"
+              : `${share(failures ?? 0, providerTotal)} of ${count(providerTotal, "request")} sent: failed, timed out or gave up`
         }
       />
       <Stat
@@ -337,13 +367,16 @@ function Cards({ overview }: { overview: MetricsOverview }) {
         detail={`${peakText(pages)}. Phone calls now: ${phones?.current === undefined ? "not available" : number(phones.current)}`}
       />
       <Stat
-        label="Unsaved metric minutes"
-        value={number(unsaved)}
-        tone={unsaved > SAVING_BEHIND_MINUTES ? "warn" : undefined}
+        label={unsaved.scope === "process" ? "Unsaved metric minutes" : "Unsaved metric minutes in this window"}
+        value={number(unsaved.minutes)}
+        tone={behind ? "warn" : undefined}
         detail={
-          unsaved > SAVING_BEHIND_MINUTES
-            ? "Saving is behind; a restart would lose these"
-            : "Normally 2 or 3: the last minutes wait before saving"
+          <>
+            {behind
+              ? "Saving is behind; a restart would lose these"
+              : "Normally 2 or 3: the last minutes wait before saving"}
+            {unsaved.scope === "window" && ". This server does not report the whole backlog"}
+          </>
         }
       />
       <LastSave overview={overview} />
@@ -505,7 +538,6 @@ function LatencyTrend({ window, version }: { window: MetricWindow; version: numb
   );
 }
 
-const SERVED = ["ok", "cached"];
 const PROVIDER_NAMES: Record<string, string> = {
   stt: "Speech-to-text",
   tts: "Speech synthesis",
@@ -517,9 +549,13 @@ const PROVIDER_NAMES: Record<string, string> = {
 
 function ProviderTrend({ window, version }: { window: MetricWindow; version: number }) {
   const [provider, setProvider] = useState(PROVIDERS[0]);
-  const outcomes = [...SERVED, ...FAILED_OUTCOMES];
+  // Two requests, each adding up several outcomes on the server.
   const state = useSeries(
-    outcomes.map((b) => ({ name: "provider_requests", a: provider, b })),
+    [SERVED_OUTCOMES, FAILED_OUTCOMES].map((outcomes) => ({
+      name: "provider_requests",
+      a: provider,
+      b: outcomes.join(","),
+    })),
     window,
     version,
   );
@@ -536,24 +572,17 @@ function ProviderTrend({ window, version }: { window: MetricWindow; version: num
         </select>
       </label>
       <Trend state={state}>
-        {(series) => {
-          const sum = (index: number, names: string[]) =>
-            names.reduce(
-              (all, name) => all + (series[outcomes.indexOf(name)].points[index].count ?? 0),
-              0,
-            );
-          return (
-            <LineChart
-              title={`${PROVIDER_NAMES[provider]}, per ${count(series[0].step_minutes, "minute")}`}
-              lines={[{ label: "Served" }, { label: "Failed, timed out or gave up", dashed: true }]}
-              points={series[0].points.map((p, i) => ({
-                start: p.start,
-                values: [sum(i, SERVED), sum(i, FAILED_OUTCOMES)],
-              }))}
-              format={(value) => number(Math.round(value))}
-              />
-          );
-        }}
+        {([served, failed]) => (
+          <LineChart
+            title={`${PROVIDER_NAMES[provider]}, per ${count(served.step_minutes, "minute")}`}
+            lines={[{ label: "Served" }, { label: "Failed, timed out or gave up", dashed: true }]}
+            points={served.points.map((p, i) => ({
+              start: p.start,
+              values: [p.count ?? 0, failed.points[i]?.count ?? 0],
+            }))}
+            format={(value) => number(Math.round(value))}
+          />
+        )}
       </Trend>
     </div>
   );
@@ -642,6 +671,7 @@ function Closes({ overview }: { overview: MetricsOverview }) {
 
 function Pipeline({ overview }: { overview: MetricsOverview }) {
   const saving = overview.persistence;
+  const unsaved = backlog(overview);
   const missing = "Not reported by this server";
   return (
     <div className="panel">
@@ -652,8 +682,8 @@ function Pipeline({ overview }: { overview: MetricsOverview }) {
           : "Counts since the server started, whatever the window."}
       </p>
       <dl className="facts">
-        <dt>Unsaved minutes</dt>
-        <dd>{number(overview.unsaved_minutes)}</dd>
+        <dt>{unsaved.scope === "process" ? "Unsaved minutes" : "Unsaved minutes in this window"}</dt>
+        <dd>{number(unsaved.minutes)}</dd>
         <dt>Minutes dropped</dt>
         <dd>{number(overview.dropped_minutes)}</dd>
         <dt>Failed saves</dt>

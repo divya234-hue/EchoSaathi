@@ -443,8 +443,8 @@ bun run build
 
 | Suite | Result |
 |---|---|
-| Backend | 451 tests: 450 passed, 1 skipped (the live API test); 92% of statements covered, excluding manual tools. On SQLite; the metrics history has not yet been tested on PostgreSQL |
-| Frontend | 73 tests passed |
+| Backend | 489 tests: 488 passed, 1 skipped (the live API test); 92% of statements covered, excluding manual tools. On SQLite; the metrics history has not yet been tested on PostgreSQL |
+| Frontend | 82 tests passed |
 
 A load test with 50 simultaneous simulated calls on one development machine had no errors. It excludes real provider delays. Methods, figures and what was **not** tested, including real provider and phone calls since the latest changes, are in [docs/TESTING.md](docs/TESTING.md).
 

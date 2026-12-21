@@ -9,7 +9,10 @@ export function Notice({
 }: {
   tone?: "info" | "problem";
   /** Something to do about it: a button, or a link to another page. */
-  action?: { label: string; run: () => void } | { label: string; href: string } | null;
+  action?:
+    | { label: string; run: () => void; /** Shown but inert, e.g. while it runs. */ disabled?: boolean }
+    | { label: string; href: string }
+    | null;
   children: ReactNode;
 }) {
   return (
@@ -22,7 +25,12 @@ export function Notice({
             {action.label}
           </a>
         ) : (
-          <button type="button" className="link" onClick={action.run}>
+          <button
+            type="button"
+            className="link"
+            aria-disabled={action.disabled || undefined}
+            onClick={action.disabled ? undefined : action.run}
+          >
             {action.label}
           </button>
         ))}

@@ -177,7 +177,8 @@ docker compose up --build -d
 ```
 
 Stopping or updating ends calls in progress; the server closes pages cleanly and
-gives saves up to 15 seconds to finish. To return to an older version, check out
+gives saves up to 12 seconds to finish (see [Durability](#metrics-history) for the
+whole stop). To return to an older version, check out
 its commit and restore the backup if the update included a migration.
 
 ## Backups
@@ -199,6 +200,13 @@ empty and fill again from the next minute.
 ## Monitoring
 
 - `/healthz` for liveness and `/readyz` for readiness. The image checks `/readyz`.
+  With accounts on, `/readyz` answers 200 `{"status": "ok", "database": "ok",
+  "schema": "ok"}` only when the database answers within 3 seconds **and** is at
+  the newest migration this code ships. A database behind the code answers 503
+  `{"status": "unavailable", "database": "ok", "schema": "outdated"}`; run the
+  migrations (`docker compose run --rm migrate`). The revisions found and expected
+  are logged (`readiness.schema_outdated`), not returned. Unreachable: 503 with
+  `"database": "failed"`. Accounts off: 200 `{"status": "ok", "database": "disabled"}`.
 - `/metrics` for Prometheus, with `METRICS_TOKEN` as the bearer token. Useful
   signals: `stt_connects_total` by outcome, `tts_requests_total`,
   `tts_first_audio_seconds`, `circuit_open`, `ws_connections`,
@@ -215,7 +223,10 @@ empty and fill again from the next minute.
   server error.
 - `/api/admin/metrics` for administrators: see [Metrics history](#metrics-history).
 - Logs are JSON on standard output in production. Join entries by `request_id`
-  or `connection_id`. No dashboards or alerts are provided.
+  or `connection_id`.
+- Alert rules for the metrics history are in `deploy/prometheus`; see
+  [Alerts](#alerts). They are examples to install: nothing in this repository runs
+  Prometheus or Alertmanager.
 
 ## Metrics history
 
@@ -260,9 +271,19 @@ database work happens outside the lock that recording uses.
 | Clean stop | Everything, including the current minute, is saved within 10 seconds. If that fails, it is lost, and the log says how many minutes (`metrics.shutdown_save_failed`) |
 | Crash, power loss or forced kill | Every unsaved minute is lost: normally the last 3 minutes, during a database outage up to 12 hours |
 
-A clean stop first ends calls and lets their saves finish (up to 15 seconds),
-then saves the metrics (up to 10 seconds). `compose.yaml` allows 30 seconds
-before the container is killed; a shorter grace period loses the last minutes.
+A clean stop has three steps, each with its own limit, set in `app/main.py` and
+`app/services/metrics.py`:
+
+| Step | Limit |
+|---|---|
+| Close open connections and pages | 3 seconds (aiohttp's default would be 60) |
+| Let call summaries and history saves finish | 12 seconds |
+| Save the metrics | 10 seconds |
+
+At most 25 seconds in all. `compose.yaml` allows 30 (`stop_grace_period`) before
+the container is killed; a test keeps the sum, plus 3 seconds, within it. A shorter
+grace period loses the last minutes. This was tested in-process with every step
+hanging, not by stopping a real container.
 
 **Watching it.** Prometheus series, without per-user labels:
 
@@ -276,8 +297,11 @@ before the container is killed; a shorter grace period loses the last minutes.
 
 The same events are logged: `metrics.save_failed`, `metrics.retention_failed` and
 `metrics.shutdown_save_failed` with the number of unsaved minutes, and
-`telemetry.unsaved_minutes_dropped`. The API's `unsaved_minutes` and
-`dropped_minutes` show the same for the current process. Saved minutes are kept in
+`telemetry.unsaved_minutes_dropped`. In the API, `persistence.unsaved_minutes` and
+`dropped_minutes` are the same figures for the current process. The overview's
+top-level `unsaved_minutes` is different: it counts only the unsaved minutes inside
+the requested window, so after a 10-hour outage a 1-hour window shows about 60
+while the process holds about 600. Saved minutes are kept in
 memory for two hours.
 
 **Retention.** Rows older than the retention are deleted at startup and then once
@@ -291,6 +315,12 @@ everyone else gets 401 or 403, and 404 when accounts are off):
 |---|---|
 | `GET /api/admin/metrics?window=1h` | Every series over the window, by dimension pair |
 | `GET /api/admin/metrics/series?name=llm_latency&window=24h&a=suggest&b=ok` | One series as evenly spaced points; `a` and `b` are optional filters |
+| `GET /api/admin/metrics/series?name=provider_requests&window=1h&a=tts&b=ok,cached` | The same, with several values of a dimension added up: `b=ok,cached` counts both outcomes together |
+
+`a` and `b` take one value or a comma-separated list of distinct values, without
+spaces, at most 96 characters. Each value must be one the series declares (or
+`other`); a repeated or empty value is refused with 422. The answer echoes `a`
+and `b` as sent.
 
 A read waits at most 10 seconds, for the saver and the database together, and then
 answers 503. `window` is one of `1h`, `6h`, `24h`, `7d` and `14d`. Points are 1, 5, 15, 60 or
@@ -313,6 +343,7 @@ server process started**. It is read from the Prometheus series in the table und
   "database": true,
   "save_failures": {"save": 3, "retention": 0, "shutdown": 0},
   "worker_restarts": {"sampler": 0, "saver": 1},
+  "unsaved_minutes": 2,
   "last_saved_at": "2026-12-21T09:58:02Z"
 }
 ```
@@ -324,20 +355,79 @@ server process started**. It is read from the Prometheus series in the table und
 | `database` | False when the server keeps no metrics history at all |
 | `save_failures` | Failed attempts by stage: `save` (saving minutes), `retention` (deleting expired ones), `shutdown` (the final save while stopping). A `shutdown` failure happens as the process ends, so in practice only its log line and the Prometheus scrape before exit show it |
 | `worker_restarts` | Background tasks restarted after an unexpected error: `sampler` (gauges) and `saver` |
+| `unsaved_minutes` | Every minute held only in memory, whatever the window: what a restart would lose. Equal to `metrics_unsaved_minutes`. 0 without a database |
 | `last_saved_at` | The last time a chunk of minutes was saved, in UTC, to the second. `null` until the first save in this process. A failed save leaves it unchanged, so it grows old while saving is stuck; with saving every minute, anything older than about 5 minutes means trouble |
 
 When the database cannot be read at all, the overview answers 503 and this block
 is not shown; Prometheus still has the same figures.
 
 **In the web app.** Administrators see **Metrics** in the menu (`#/metrics`). The
-page reads the two endpoints above, refreshes every minute while it is open, and
-warns when minutes were dropped, saving is behind, or nothing has been saved for
-over 5 minutes. It shows failed saves, task restarts and the last save from the
-`persistence` block, labelled as counts since the server started.
+page reads the two endpoints above: four requests per load or refresh (the
+overview, one latency series, and the provider chart's served and failed outcomes
+as two comma lists). It refreshes every minute while it is open, at once when the
+tab comes back into view with figures over a minute old, and never starts a
+request while one is running. It warns when minutes were dropped, saving is
+behind (more than 5 unsaved minutes in `persistence.unsaved_minutes`), or nothing
+has been saved for over 5 minutes. The warnings hold no counts, so a refresh does
+not make a screen reader announce them again; the counts are under "Metrics
+saving". It shows failed saves, task restarts, the unsaved backlog and the last
+save from the `persistence` block, labelled as counts since the server started.
+With a server older than `persistence.unsaved_minutes`, it shows the window's count
+labelled "in this window".
 
 **Recovery.** The history is not needed to run. If the tables are damaged, stop
 the server, empty or drop and recreate them (`alembic downgrade 0001` then
 `alembic upgrade head`; this deletes only the metric tables), and start it again.
+
+## Alerts
+
+`deploy/prometheus/echosaathi-metrics.rules.yml` holds alerting rules for the
+metrics history, and `deploy/prometheus/scrape-config.example.yml` a scrape job to
+go with them. **They are not deployed by this repository and are not active
+anywhere unless you install them.** They were checked by a unit test against the
+metric names and label values the server exports
+(`tests/platform/test_consistency.py`), but not with `promtool` or a running
+Prometheus.
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `EchoSaathiScrapeDown` | `/metrics` cannot be read for 5 minutes (server down, or wrong token) | critical |
+| `EchoSaathiScrapeMissing` | The `echosaathi` job has no targets for 15 minutes | warning |
+| `EchoSaathiMetricsSaveFailing` | 3 or more failed saves in 15 minutes | warning |
+| `EchoSaathiMetricsRetentionFailing` | A failed deletion of expired rows in the last day | warning |
+| `EchoSaathiMetricsBacklogGrowing` | More than 10 unsaved minutes for 5 minutes | warning |
+| `EchoSaathiMetricsBacklogCritical` | More than 360 unsaved minutes (half the 720 kept before dropping) | critical |
+| `EchoSaathiMetricsSaveStale` | The last save is over 10 minutes old | critical |
+| `EchoSaathiMetricsNeverSaved` | No save 15 minutes after the process started | critical |
+| `EchoSaathiMetricsMinutesDropped` | Any minute dropped in the last 10 minutes | critical |
+| `EchoSaathiMetricsWorkerRestarting` | A metrics task restarted more than 3 times in 30 minutes | warning |
+
+The rules assume a server with a database (without one nothing is ever saved and
+`EchoSaathiMetricsNeverSaved` fires) and the job name `echosaathi`.
+`EchoSaathiMetricsNeverSaved` uses `process_start_time_seconds`, which the
+Prometheus client exports on Linux only, so it works with the container image but
+not with a server run on Windows.
+
+**Install.**
+
+1. Put the metrics token in a file only Prometheus can read, for example
+   `/etc/prometheus/secrets/echosaathi-metrics-token`, holding the same value as
+   `METRICS_TOKEN`. Do not put the token in `prometheus.yml` or commit it.
+2. Add the job from `scrape-config.example.yml` to `prometheus.yml`, with your
+   server's address, and copy the rules file to the path under `rule_files`.
+3. Route the `severity` label in Alertmanager to whoever is on call.
+
+**Verify.**
+
+```bash
+promtool check rules echosaathi-metrics.rules.yml
+promtool check config prometheus.yml
+```
+
+Then, in Prometheus, check that `up{job="echosaathi"}` is 1 and that the rules
+show under *Alerts*. To see one fire, stop the database for 15 minutes on a test
+server: `EchoSaathiMetricsSaveFailing` and then `EchoSaathiMetricsSaveStale`
+should fire, and resolve once it is back.
 
 ## Scaling
 

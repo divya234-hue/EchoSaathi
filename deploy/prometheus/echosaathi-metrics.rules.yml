@@ -1,0 +1,121 @@
+# Prometheus alerting rules for the EchoSaathi metrics history.
+#
+# Status: an example to install, not something running. Nothing in this repository
+# deploys Prometheus or Alertmanager. See docs/DEPLOYMENT.md, "Alerts", for how to
+# install and verify these rules.
+#
+# They assume the scrape job is named "echosaathi" (see scrape-config.example.yml)
+# and a server with a database: without one, minutes are never saved and
+# EchoSaathiMetricsNeverSaved fires by design.
+#
+# The server saves the minutes it has measured once a minute, so in normal running:
+#   metrics_unsaved_minutes               3 or less
+#   metrics_last_save_timestamp_seconds   under two minutes old
+#   metrics_save_failures_total           not increasing
+groups:
+  - name: echosaathi-metrics-history
+    rules:
+      - alert: EchoSaathiScrapeDown
+        expr: up{job="echosaathi"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus cannot read /metrics from {{ $labels.instance }}"
+          description: >-
+            The server is down, or METRICS_TOKEN does not match the token Prometheus
+            sends. None of the other alerts can fire while this is true.
+
+      - alert: EchoSaathiScrapeMissing
+        expr: absent(up{job="echosaathi"})
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No EchoSaathi scrape target is configured"
+          description: The "echosaathi" job has no targets, so nothing is being watched.
+
+      - alert: EchoSaathiMetricsSaveFailing
+        expr: increase(metrics_save_failures_total{job="echosaathi", stage="save"}[15m]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "Metric minutes are failing to save on {{ $labels.instance }}"
+          description: >-
+            {{ $value | humanize }} failed saves in 15 minutes. The minutes stay in
+            memory and are saved when the database recovers. Look for metrics.save_failed
+            in the log, and check /readyz.
+
+      - alert: EchoSaathiMetricsRetentionFailing
+        expr: increase(metrics_save_failures_total{job="echosaathi", stage="retention"}[1d]) >= 1
+        labels:
+          severity: warning
+        annotations:
+          summary: "Expired metric rows could not be deleted on {{ $labels.instance }}"
+          description: >-
+            No data is lost, but the table keeps growing until deletion succeeds. Look
+            for metrics.retention_failed in the log.
+
+      - alert: EchoSaathiMetricsBacklogGrowing
+        expr: metrics_unsaved_minutes{job="echosaathi"} > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} metric minutes are held only in memory on {{ $labels.instance }}"
+          description: >-
+            Normally 3 or less. A restart or crash now loses them.
+
+      - alert: EchoSaathiMetricsBacklogCritical
+        expr: metrics_unsaved_minutes{job="echosaathi"} > 360
+        labels:
+          severity: critical
+        annotations:
+          summary: "Over 6 hours of metric minutes are unsaved on {{ $labels.instance }}"
+          description: >-
+            At 720 minutes the oldest are dropped and lost. Restore the database
+            connection before then; do not restart the server, which loses them all.
+
+      - alert: EchoSaathiMetricsSaveStale
+        expr: >-
+          metrics_last_save_timestamp_seconds{job="echosaathi"} > 0
+          and (time() - metrics_last_save_timestamp_seconds{job="echosaathi"}) > 600
+        labels:
+          severity: critical
+        annotations:
+          summary: "No metric minutes saved for over 10 minutes on {{ $labels.instance }}"
+          description: >-
+            The history is going stale. Saves normally happen every minute.
+
+      - alert: EchoSaathiMetricsNeverSaved
+        expr: >-
+          metrics_last_save_timestamp_seconds{job="echosaathi"} == 0
+          and on(instance) (time() - process_start_time_seconds{job="echosaathi"}) > 900
+        labels:
+          severity: critical
+        annotations:
+          summary: "No metric minutes saved since {{ $labels.instance }} started"
+          description: >-
+            The process has run for 15 minutes without one save. Check the database
+            connection and the log for metrics.save_failed. process_start_time_seconds
+            is only exported on Linux, so this alert needs the container image.
+
+      - alert: EchoSaathiMetricsMinutesDropped
+        expr: increase(metrics_dropped_minutes_total{job="echosaathi"}[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Unsaved metric minutes were dropped on {{ $labels.instance }}"
+          description: >-
+            The backlog reached its 720-minute limit and the oldest minutes were
+            discarded. That data is lost.
+
+      - alert: EchoSaathiMetricsWorkerRestarting
+        expr: increase(metrics_worker_restarts_total{job="echosaathi"}[30m]) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "The metrics {{ $labels.worker }} task keeps restarting on {{ $labels.instance }}"
+          description: >-
+            It failed with an unexpected error more than 3 times in 30 minutes. Look for
+            metrics.worker_failed in the log.

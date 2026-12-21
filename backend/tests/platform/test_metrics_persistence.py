@@ -28,6 +28,7 @@ PERSISTENCE_KEYS = {
     "scope",
     "process_started_at",
     "database",
+    "unsaved_minutes",
     "save_failures",
     "worker_restarts",
     "last_saved_at",
@@ -249,6 +250,54 @@ class PersistenceTest(HistoryTest):
             await self.history.overview("1h")
         # The figures are still there for Prometheus, which needs no database.
         self.assertEqual(set(self.history.persistence()), PERSISTENCE_KEYS)
+
+
+class BacklogTest(PersistenceTest):
+    """The backlog is the whole process's, never the window's (audit finding M1)."""
+
+    async def outage(self, minutes: int) -> None:
+        """`minutes` of measurements while every save fails."""
+        with (
+            patch.object(self.history, "_write", side_effect=self.fail_writes),
+            self.assertLogs("app.services.metrics", "WARNING"),
+        ):
+            for _ in range(minutes):
+                record("reply_wait", 10)
+                self.history.sample_tick()
+                self.clock.advance(1)
+            await self.history._guarded(
+                lambda: self.history.save(self.store.minute_now() - 2), "save"
+            )
+
+    async def test_the_backlog_is_the_same_for_every_window(self):
+        await self.outage(90)
+        answers = [await self.history.overview(w) for w in ("1h", "6h", "24h", "7d", "14d")]
+        backlogs = {a["persistence"]["unsaved_minutes"] for a in answers}
+        self.assertEqual(backlogs, {self.store.unsaved_count()})
+        # The window's own count stays as it was, and differs.
+        self.assertLessEqual(answers[0]["unsaved_minutes"], 60)
+        self.assertGreaterEqual(answers[2]["unsaved_minutes"], 90)
+
+    async def test_a_ten_hour_outage_shows_about_600_minutes_not_60(self):
+        await self.outage(600)
+        hour = await self.history.overview("1h")
+        backlog = hour["persistence"]["unsaved_minutes"]
+        self.assertGreaterEqual(backlog, 600)
+        self.assertLessEqual(backlog, 602)  # plus the open minute or two
+        self.assertLessEqual(hour["unsaved_minutes"], 60)  # what the page used to show
+        self.assertEqual(hour["dropped_minutes"], 0)  # under the 12-hour limit
+
+    async def test_nothing_waits_when_everything_is_saved(self):
+        record("reply_wait", 10)
+        self.clock.advance(3)
+        await self.history.save_all()
+        self.assertEqual(self.history.persistence()["unsaved_minutes"], 0)
+
+    async def test_without_a_database_nothing_is_held_for_saving(self):
+        self.store.set_persistent(False)
+        record("reply_wait", 10)
+        history = MetricsHistory(None, 14, store=lambda: self.store)
+        self.assertEqual(history.persistence()["unsaved_minutes"], 0)
 
 
 class PersistenceApiTest(AppTest):

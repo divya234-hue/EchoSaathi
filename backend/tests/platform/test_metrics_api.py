@@ -11,6 +11,7 @@ from tests.platform.base import AppTest
 
 OVERVIEW = "/api/admin/metrics"
 SERIES_URL = "/api/admin/metrics/series"
+LONG = ",".join(["stt"] * 40)  # over the length limit
 
 
 class MetricsApiTest(AppTest):
@@ -58,6 +59,25 @@ class MetricsApiTest(AppTest):
         body = await response.json()
         self.assertEqual((body["step_minutes"], len(body["points"])), (180, 112))
 
+    async def test_several_values_of_a_dimension_are_added_up(self):
+        admin = await self.admin()
+        for outcome, times in (("ok", 3), ("cached", 2), ("failed", 1), ("timeout", 4)):
+            for _ in range(times):
+                telemetry.record("provider_requests", a="tts", b=outcome)
+
+        async def counted(b: str) -> int:
+            url = f"{SERIES_URL}?name=provider_requests&a=tts&b={b}"
+            response = await self.client.get(url, headers=admin["headers"])
+            self.assertEqual(response.status, 200, b)
+            body = await response.json()
+            self.assertEqual(body["b"], b)  # echoed as given
+            return sum(p["count"] for p in body["points"])
+
+        self.assertEqual(await counted("ok,cached"), 5)
+        self.assertEqual(await counted("failed,timeout,gave_up"), 5)
+        self.assertEqual(await counted("ok"), 3)  # one value works as before
+        self.assertEqual(await counted("ok,cached"), await counted("ok") + await counted("cached"))
+
     async def test_invalid_requests_are_refused_without_details(self):
         admin = await self.admin()
         for query in (
@@ -68,6 +88,10 @@ class MetricsApiTest(AppTest):
             f"{SERIES_URL}?name=llm_latency&a=asha@example.com",
             f"{SERIES_URL}?name=reply_wait&a=suggest",  # this series has no dimensions
             f"{SERIES_URL}?name={'x' * 500}",
+            f"{SERIES_URL}?name=provider_requests&b=ok,ok",  # repeated
+            f"{SERIES_URL}?name=provider_requests&b=ok,",  # empty part
+            f"{SERIES_URL}?name=provider_requests&b=ok,asha@example.com",
+            f"{SERIES_URL}?name=provider_requests&a={LONG}",
         ):
             response = await self.client.get(query, headers=admin["headers"])
             self.assertEqual(response.status, 422, query)
@@ -100,6 +124,23 @@ class MetricsApiTest(AppTest):
         self.assertGreaterEqual(self.store.current("pages_open"), 0)
         sampled = {m.name for m in self.store.measurements()}
         self.assertTrue({"pages_open", "stt_sessions", "phone_calls_active"} <= sampled)
+
+
+class ShortRetentionTest(AppTest):
+    overrides = {"metrics_retention_days": 7}
+
+    async def test_a_window_longer_than_the_retention_says_so(self):
+        admin = await self.sign_up("admin@example.com", Role.ADMIN)
+
+        async def precision(path: str) -> str:
+            response = await self.client.get(path, headers=admin["headers"])
+            self.assertEqual(response.status, 200)
+            return (await response.json())["precision"]
+
+        self.assertNotIn("are kept", await precision(f"{OVERVIEW}?window=7d"))
+        self.assertIn("Only the last 7 days are kept", await precision(f"{OVERVIEW}?window=14d"))
+        series = f"{SERIES_URL}?name=reply_wait&window=14d"
+        self.assertIn("Only the last 7 days are kept", await precision(series))
 
 
 class MetricsWithoutAccountsTest(AppTest):

@@ -450,3 +450,18 @@ class PrivacyTest(HistoryTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SeveralValuesTest(HistoryTest):
+    async def test_saved_and_unsaved_counts_are_added_up_across_values(self):
+        for outcome in ("ok", "cached", "failed"):
+            telemetry.record("provider_requests", a="tts", b=outcome)
+        self.clock.advance(3)
+        await self.save_all()  # these three are now in the database
+        for outcome in ("ok", "cached", "failed"):
+            telemetry.record("provider_requests", a="tts", b=outcome)  # these in memory
+        self.clock.advance(2)  # save_all closed this minute: they went to the next one
+        served = await self.history.series("provider_requests", "1h", "tts", "ok,cached")
+        self.assertEqual(sum(p["count"] for p in served["points"]), 4)
+        everything = await self.history.series("provider_requests", "1h", "tts")
+        self.assertEqual(sum(p["count"] for p in everything["points"]), 6)

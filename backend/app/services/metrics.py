@@ -269,8 +269,20 @@ def _memory_totals(held: list[tuple[int, Minute]]) -> dict[tuple[str, str, str],
     return totals
 
 
+def choices(value: str) -> tuple[str, ...]:
+    """`a` or `b` as given to the series endpoint: one value, or several joined by
+    commas. Empty means every value."""
+    return tuple(value.split(",")) if value else ()
+
+
 def _memory_points(
-    held: list[tuple[int, Minute]], name: str, a: str, b: str, since: int, step: int, size: int
+    held: list[tuple[int, Minute]],
+    name: str,
+    a: tuple[str, ...],
+    b: tuple[str, ...],
+    since: int,
+    step: int,
+    size: int,
 ) -> list[Totals]:
     """One series' unsaved minutes, as points. Runs in a worker thread."""
     points = [Totals() for _ in range(size)]
@@ -279,7 +291,7 @@ def _memory_points(
         if not 0 <= index < size:
             continue
         for (cell_a, cell_b), cell in cells.get(name, {}).items():
-            if (not a or cell_a == a) and (not b or cell_b == b):
+            if (not a or cell_a in a) and (not b or cell_b in b):
                 points[index].add_cell(cell)  # gauges have no dimensions: once a minute
     return points
 
@@ -573,7 +585,8 @@ class MetricsHistory:
 
     async def series(self, name: str, window: str, a: str = "", b: str = "") -> dict[str, Any]:
         """One series over the window as evenly spaced points, all dimensions added up
-        unless `a` or `b` picks some."""
+        unless `a` or `b` picks some. Each may name several values, joined by commas:
+        their counts are added up, as for one series."""
         since, now, step = self._span(window)
         kind = SERIES[name].kind
         slot = ((metric_minutes.c.minute - since) // step).label("slot")
@@ -583,13 +596,16 @@ class MetricsHistory:
             .where(metric_minutes.c.series == name, metric_minutes.c.minute.between(since, now))
             .group_by(slot, metric_minutes.c.bucket_version)
         )
-        if a:
-            query = query.where(metric_minutes.c.dim_a == a)
-        if b:
-            query = query.where(metric_minutes.c.dim_b == b)
+        a_values, b_values = choices(a), choices(b)
+        if a_values:
+            query = query.where(metric_minutes.c.dim_a.in_(a_values))
+        if b_values:
+            query = query.where(metric_minutes.c.dim_b.in_(b_values))
         rows, held = await self._snapshot(query, since)
         size = math.ceil((now - since + 1) / step)
-        points = await asyncio.to_thread(_memory_points, held, name, a, b, since, step, size)
+        points = await asyncio.to_thread(
+            _memory_points, held, name, a_values, b_values, since, step, size
+        )
         for row in rows:
             if 0 <= row["slot"] < size:
                 points[row["slot"]].add_row(row)
@@ -618,6 +634,9 @@ class MetricsHistory:
             "scope": "process",
             "process_started_at": _iso_seconds(metrics.PROCESS_STARTED_AT),
             "database": self.database is not None,
+            # Every minute waiting to be saved, whatever the window. The overview's
+            # own `unsaved_minutes` counts only those inside the window.
+            "unsaved_minutes": self.store.unsaved_count(),
             "save_failures": _counts(metrics.metrics_save_failures, "stage", metrics.SAVE_STAGES),
             "worker_restarts": _counts(
                 metrics.metrics_worker_restarts, "worker", metrics.METRICS_WORKERS
@@ -633,8 +652,20 @@ class MetricsHistory:
             "generated_at": _iso_now(),
             "unsaved_minutes": len(held),
             "dropped_minutes": self.store.dropped_minutes,
-            "precision": PRECISION,
+            "precision": PRECISION + self._retention_note(now - since + 1),
         }
+
+    def _retention_note(self, window_minutes: int) -> str:
+        """Said when the window reaches back past what is kept, so a total is not
+        read as the whole window's."""
+        kept = self.retention_days * 24 * 60
+        if window_minutes <= kept:
+            return ""
+        days = f"{self.retention_days} day{'s' if self.retention_days != 1 else ''}"
+        return (
+            f" Only the last {days} are kept (METRICS_RETENTION_DAYS), so figures for "
+            "this window cover that period at most."
+        )
 
 
 def _counts(counter: Counter, label: str, values: Iterable[str]) -> dict[str, int]:

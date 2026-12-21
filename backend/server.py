@@ -43,7 +43,7 @@ def main(argv: list[str]) -> None:
     tls = tls_context(argv)
 
     # Imported here because it loads the speech client, which needs GNANI_API_KEY.
-    from app.main import make_app
+    from app.main import CONNECTION_SHUTDOWN_S, make_app
 
     if settings.auth_required and settings.database_url.startswith("sqlite"):
         from app.db.engine import migrate
@@ -65,6 +65,7 @@ def main(argv: list[str]) -> None:
         ssl_context=tls,
         print=None,
         access_log=None,
+        shutdown_timeout=CONNECTION_SHUTDOWN_S,
     )
 
 

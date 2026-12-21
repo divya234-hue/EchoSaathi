@@ -181,12 +181,13 @@ test("shows loading, then each overview figure from the server's own counts", as
   expect(within(stat("Language model requests")).getByText("6 failed or timed out")).toBeTruthy();
   expect(statValue("Speech synthesis requests")).toBe("16");
   expect(within(stat("Speech synthesis requests")).getByText("5 from cache, 1 failed")).toBeTruthy();
-  // tts failed 1 + llm.suggest timeout 4, of 29 requests.
+  // tts failed 1 + llm.suggest timeout 4, of 23 sent (29 less 6 skipped), as in the table.
   expect(statValue("Provider failures")).toBe("5");
-  expect(within(stat("Provider failures")).getByText(/17% of 29 requests/)).toBeTruthy();
+  expect(within(stat("Provider failures")).getByText(/22% of 23 requests sent/)).toBeTruthy();
   expect(statValue("Open pages now")).toBe("3");
   expect(within(stat("Open pages now")).getByText(/Peak 7 .* Phone calls now: 1/)).toBeTruthy();
-  expect(statValue("Unsaved metric minutes")).toBe("2");
+  // A server without the `persistence` block only reports the minutes in the window.
+  expect(statValue("Unsaved metric minutes in this window")).toBe("2");
   expect(screen.getByRole("status").textContent).toMatch(/^Updated /);
 });
 
@@ -216,7 +217,7 @@ test("an empty window says nothing was measured rather than drawing zeros", asyn
   expect(within(timings).getAllByText("None in this window")).toHaveLength(4);
   expect(screen.getByText("No page connections closed in this window.")).toBeTruthy();
   expect(within(stat("Speech-to-text sessions now")).getByText("Not sampled in this window")).toBeTruthy();
-  expect(within(stat("Provider failures")).getByText("No provider requests in this window")).toBeTruthy();
+  expect(within(stat("Provider failures")).getByText("No provider requests sent in this window")).toBeTruthy();
   expect(await screen.findByText("No measurements in this window.")).toBeTruthy();
 });
 
@@ -258,9 +259,11 @@ test("warns when figures are incomplete or saving is behind", async () => {
   open();
   await loaded();
   const alerts = screen.getAllByRole("alert").map((a) => a.textContent);
-  expect(alerts.some((t) => t?.includes("3 minutes of measurements were dropped"))).toBe(true);
-  expect(alerts.some((t) => t?.includes("Saving is behind: 40 minutes"))).toBe(true);
-  expect(stat("Unsaved metric minutes").dataset.tone).toBe("warn");
+  expect(alerts.some((t) => t?.includes("Some measurements were dropped"))).toBe(true);
+  expect(alerts.some((t) => t?.includes("Saving is behind"))).toBe(true);
+  expect(stat("Unsaved metric minutes in this window").dataset.tone).toBe("warn");
+  expect(fact("Minutes dropped")).toBe("3");
+  expect(fact("Unsaved minutes in this window")).toBe("40");
 });
 
 // --- Windows, refreshing and failures ---------------------------------------------
@@ -360,8 +363,9 @@ test("choosing a latency or a provider asks only for that series", async () => {
     expect(last?.searchParams.get("a")).toBe("summary");
   });
 
+  // The server adds up the outcomes in each comma list.
   seriesAnswer = (url) => {
-    const counts: Record<string, number> = { ok: 4, cached: 1, failed: 2, timeout: 1, gave_up: 0 };
+    const counts: Record<string, number> = { "ok,cached": 5, "failed,timeout,gave_up": 3 };
     return seriesOf(url, [{ count: counts[url.searchParams.get("b") ?? ""] }]);
   };
   await actor.selectOptions(
@@ -373,7 +377,7 @@ test("choosing a latency or a provider asks only for that series", async () => {
   expect(within(table).getAllByRole("cell").map((c) => c.textContent)).toEqual(["5", "3"]);
   const asked = adminCalls().filter((u) => u.searchParams.get("a") === "tts");
   expect(new Set(asked.map((u) => u.searchParams.get("b")))).toEqual(
-    new Set(["ok", "cached", "failed", "timeout", "gave_up"]),
+    new Set(["ok,cached", "failed,timeout,gave_up"]),
   );
 });
 
@@ -517,7 +521,13 @@ test("warnings come only from what the server reports", () => {
   expect(warnings(meta)).toEqual([]);
   expect(warnings({ ...meta, unsaved_minutes: 5 })).toEqual([]);
   expect(warnings({ ...meta, unsaved_minutes: 6 }).map((w) => w.tone)).toEqual(["problem"]);
-  expect(warnings({ ...meta, dropped_minutes: 1 })[0].text).toMatch(/^1 minute of measurements/);
+  expect(warnings({ ...meta, dropped_minutes: 1 })[0].kind).toBe("dropped");
+  // The whole backlog decides when the server reports it, not the window's part.
+  const outage = { ...meta, unsaved_minutes: 2, persistence: saving({ unsaved_minutes: 600 }) };
+  expect(warnings(outage).map((w) => w.kind)).toEqual(["behind"]);
+  expect(warnings({ ...meta, unsaved_minutes: 60, persistence: saving({ unsaved_minutes: 3 }) })).toEqual([]);
+  // No counts in the text: a changing count must not re-announce the warning.
+  expect(warnings({ ...meta, dropped_minutes: 1 })[0].text).toBe(warnings({ ...meta, dropped_minutes: 9 })[0].text);
 });
 
 test("chart times carry a date once the chart crosses midnight", async () => {
@@ -574,7 +584,7 @@ test("a save that is getting old is called out, by the server's clock", async ()
   expect(statValue("Last successful metrics save")).toBe("10 minutes ago");
   expect(stat("Last successful metrics save").dataset.tone).toBe("warn");
   const alerts = screen.getAllByRole("alert").map((a) => a.textContent);
-  expect(alerts.some((t) => t?.includes("No metrics have been saved for 10 minutes"))).toBe(true);
+  expect(alerts.some((t) => t?.includes("Metrics have not been saved for longer than usual"))).toBe(true);
 });
 
 test("no save yet, and a server without a database, are told apart", async () => {
@@ -584,7 +594,7 @@ test("no save yet, and a server without a database, are told apart", async () =>
   expect(statValue("Last successful metrics save")).toBe("None yet");
   // Started two hours before the answer and never saved: that is stuck.
   expect(stat("Last successful metrics save").dataset.tone).toBe("warn");
-  expect(screen.getAllByRole("alert").some((a) => a.textContent?.includes("since the server started 120 minutes ago"))).toBe(true);
+  expect(screen.getAllByRole("alert").some((a) => a.textContent?.includes("No metrics have been saved since the server started"))).toBe(true);
   cleanup();
 
   overview = () =>
@@ -594,4 +604,160 @@ test("no save yet, and a server without a database, are told apart", async () =>
   expect(statValue("Last successful metrics save")).toBe("Never");
   expect(screen.getByText("This server keeps no metrics history")).toBeTruthy();
   expect(screen.queryByText(/Saving may be stuck/)).toBeNull();
+});
+
+// --- The whole backlog, not the window's part (audit M1) ------------------------------
+
+test("the unsaved backlog is the whole process's, the same in every window", async () => {
+  // Ten hours without saving: 600 minutes in memory, of which 60 fall in the last hour.
+  overview = (url) => {
+    const window = url.searchParams.get("window") as MetricsOverview["window"];
+    const inWindow = window === "1h" ? 60 : 600;
+    return json({ ...busy, window, unsaved_minutes: inWindow, persistence: saving({ unsaved_minutes: 600 }) });
+  };
+  const actor = open();
+  await loaded();
+  expect(statValue("Unsaved metric minutes")).toBe("600");
+  expect(stat("Unsaved metric minutes").dataset.tone).toBe("warn");
+  expect(fact("Unsaved minutes")).toBe("600");
+  expect(screen.getAllByRole("alert").some((a) => a.textContent?.includes("Saving is behind"))).toBe(true);
+
+  await actor.click(screen.getByRole("radio", { name: "24 hours" }));
+  await waitFor(() => expect(screen.getByRole("radio", { name: "24 hours" })).toHaveProperty("checked", true));
+  await loaded();
+  expect(statValue("Unsaved metric minutes")).toBe("600");
+  expect(fact("Unsaved minutes")).toBe("600");
+});
+
+test("a short window does not hide a long backlog, and a small one raises nothing", async () => {
+  overview = () => json({ ...busy, unsaved_minutes: 60, persistence: saving({ unsaved_minutes: 3 }) });
+  open();
+  await loaded();
+  expect(statValue("Unsaved metric minutes")).toBe("3");
+  expect(stat("Unsaved metric minutes").dataset.tone).toBeUndefined();
+  expect(screen.queryByText(/Saving is behind/)).toBeNull();
+});
+
+// --- Requests per refresh (audit: provider chart) -------------------------------------
+
+const settled = async () => {
+  await loaded();
+  await waitFor(() => expect(adminCalls().length).toBeGreaterThanOrEqual(4));
+  await new Promise((r) => setTimeout(r, 30)); // anything else would have been asked by now
+};
+const byKind = (urls: URL[]) => ({
+  overview: urls.filter((u) => u.pathname === "/api/admin/metrics").length,
+  latency: urls.filter((u) => u.pathname.endsWith("/series") && u.searchParams.get("name") !== "provider_requests").length,
+  provider: urls.filter((u) => u.searchParams.get("name") === "provider_requests").length,
+});
+
+test("each load and each refresh makes four requests: overview, one latency, two provider", async () => {
+  const actor = open();
+  await settled();
+  expect(byKind(adminCalls())).toEqual({ overview: 1, latency: 1, provider: 2 });
+
+  const before = adminCalls().length;
+  await actor.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(adminCalls().length).toBe(before + 4));
+  await new Promise((r) => setTimeout(r, 30));
+  expect(byKind(adminCalls().slice(before))).toEqual({ overview: 1, latency: 1, provider: 2 });
+});
+
+// --- Refreshing without piling up requests (audit: accessibility and UX) --------------
+
+test("refresh does nothing while a request is running", async () => {
+  const actor = open();
+  await loaded();
+  let release: (r: Response) => void = () => {};
+  overview = () => new Promise((resolve) => (release = resolve));
+  const button = screen.getByRole("button", { name: "Refresh" });
+  await actor.click(button);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  const pending = requests.filter((u) => u.pathname === "/api/admin/metrics").length;
+  await actor.click(button);
+  await actor.click(button);
+  expect(requests.filter((u) => u.pathname === "/api/admin/metrics").length).toBe(pending);
+  await act(async () => release(json(busy)));
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("false"));
+});
+
+test("try again is inert while the retry is running", async () => {
+  overview = () => failure(503, "metrics_unavailable");
+  const actor = open();
+  await screen.findByRole("alert");
+  let release: (r: Response) => void = () => {};
+  overview = () => new Promise((resolve) => (release = resolve));
+  const retry = screen.getByRole("button", { name: "Try again" });
+  await actor.click(retry);
+  const asked = requests.filter((u) => u.pathname === "/api/admin/metrics").length;
+  expect(screen.getByRole("button", { name: "Try again" }).getAttribute("aria-disabled")).toBe("true");
+  await actor.click(screen.getByRole("button", { name: "Try again" }));
+  expect(requests.filter((u) => u.pathname === "/api/admin/metrics").length).toBe(asked);
+  await act(async () => release(json(busy)));
+  await loaded();
+});
+
+test("the minute timer skips a tick while a request is still running", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  open();
+  await loaded();
+  overview = () => new Promise(() => {}); // never answers
+  await act(async () => vi.advanceTimersByTime(60_000));
+  const asked = requests.filter((u) => u.pathname === "/api/admin/metrics").length;
+  await act(async () => vi.advanceTimersByTime(120_000));
+  expect(requests.filter((u) => u.pathname === "/api/admin/metrics").length).toBe(asked);
+});
+
+test("changing the window clears an error about the old one", async () => {
+  overview = () => failure(503, "metrics_unavailable");
+  const actor = open();
+  await screen.findByRole("alert");
+  overview = () => new Promise(() => {});
+  await actor.click(screen.getByRole("radio", { name: "6 hours" }));
+  expect(screen.queryByText(/Metrics are unavailable right now/)).toBeNull();
+});
+
+test("a warning whose count changes is not announced again", async () => {
+  let unsaved = 40;
+  overview = () => json({ ...busy, persistence: saving({ unsaved_minutes: unsaved }) });
+  const actor = open();
+  await loaded();
+  const warning = () => screen.getAllByRole("alert").find((a) => a.textContent?.includes("Saving is behind"));
+  const first = warning();
+  const text = first?.textContent;
+  expect(first).toBeTruthy();
+  unsaved = 41;
+  await actor.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(fact("Unsaved minutes")).toBe("41"));
+  // The same element, with the same words: nothing new for a screen reader to read.
+  expect(warning()).toBe(first);
+  expect(warning()?.textContent).toBe(text);
+});
+
+function setHidden(hidden: boolean) {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+test("coming back to the tab refreshes at once if the figures are over a minute old", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    open();
+    await loaded();
+    const count = () => requests.filter((u) => u.pathname === "/api/admin/metrics").length;
+    const before = count();
+    // Back within the minute: nothing to do.
+    setHidden(true);
+    await act(async () => vi.advanceTimersByTime(20_000));
+    setHidden(false);
+    expect(count()).toBe(before);
+    // Hidden past the minute: the timer skipped its tick, so coming back asks.
+    setHidden(true);
+    await act(async () => vi.advanceTimersByTime(65_000));
+    expect(count()).toBe(before);
+    await act(async () => setHidden(false));
+    await waitFor(() => expect(count()).toBe(before + 1));
+  } finally {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+  }
 });

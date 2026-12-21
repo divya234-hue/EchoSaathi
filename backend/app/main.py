@@ -23,7 +23,14 @@ WEB = BACKEND_DIR.parent / "web" / "dist"
 MAX_BODY_BYTES = 64 * 1024
 # Provider HTTP calls block a thread each, for as long as a reply streams.
 PROVIDER_THREADS = 64
-CLEANUP_TIMEOUT_S = 15
+# Stopping must finish inside the container's 30-second grace period
+# (`stop_grace_period` in compose.yaml), or the final metrics save is killed:
+#   open connections  CONNECTION_SHUTDOWN_S  (aiohttp's default would be 60)
+# + background work   CLEANUP_TIMEOUT_S      (call summaries, history saves)
+# + metrics save      SHUTDOWN_SAVE_TIMEOUT_S in app/services/metrics.py
+# A test keeps the sum, plus a margin, below the grace period.
+CONNECTION_SHUTDOWN_S = 3.0
+CLEANUP_TIMEOUT_S = 12
 
 NOT_BUILT = """<!doctype html><meta charset=utf-8><title>EchoSaathi</title>
 <h1>EchoSaathi</h1><p>The frontend has not been built yet.</p>

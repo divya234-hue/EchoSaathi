@@ -19,7 +19,7 @@ from app.core.config import ConfigError, Settings
 from app.core.errors import RateLimited
 from app.core.logging import JsonFormatter, TextFormatter, redact
 from app.core.ratelimit import RateLimiter
-from app.db.engine import migrate
+from app.db.engine import Database, expected_revision, migrate
 from app.db.models import Base
 from tests.platform.base import AppTest
 
@@ -151,6 +151,47 @@ class OperationsTest(AppTest):
             with self.assertLogs("app.api.system", "ERROR"):
                 self.assertEqual((await self.client.get("/readyz")).status, 503)
             self.assertEqual((await self.client.get("/healthz")).status, 200)
+
+    async def test_readiness_checks_the_schema_is_migrated(self):
+        response = await self.client.get("/readyz")
+        self.assertEqual(await response.json(), {"status": "ok", "database": "ok", "schema": "ok"})
+        self.assertEqual(await self.context.accounts.database.schema_revision(), "0002")
+
+        # The code expects a newer migration than the database has.
+        with (
+            patch("app.api.system.expected_revision", return_value="9999"),
+            self.assertLogs("app.api.system", "ERROR") as logs,
+        ):
+            response = await self.client.get("/readyz")
+        self.assertEqual(response.status, 503)
+        body = await response.text()
+        self.assertEqual(
+            json.loads(body), {"status": "unavailable", "database": "ok", "schema": "outdated"}
+        )
+        self.assertNotIn("9999", body)  # revisions go to the log only
+        self.assertNotIn("0002", body)
+        self.assertIn("readiness.schema_outdated", logs.output[0])
+
+        # Never migrated at all.
+        async def unmigrated():
+            return None
+
+        with (
+            patch.object(self.context.accounts.database, "schema_revision", unmigrated),
+            self.assertLogs("app.api.system", "ERROR"),
+        ):
+            self.assertEqual((await self.client.get("/readyz")).status, 503)
+
+    async def test_an_unmigrated_database_has_no_revision(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            empty = Database(f"sqlite+aiosqlite:///{folder}/empty.db")
+            try:
+                self.assertIsNone(await empty.schema_revision())
+            finally:
+                await empty.close()
+
+    def test_the_expected_revision_is_the_newest_migration(self):
+        self.assertEqual(expected_revision(), "0002")
 
     async def test_metrics_need_their_token_and_hold_no_paths(self):
         await self.client.get("/exotel/ws/some-guess")

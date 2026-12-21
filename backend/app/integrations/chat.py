@@ -63,7 +63,8 @@ class OpenAICompatible:
                 timeout=timeout_s,
             )
         except requests.RequestException as exc:
-            raise ProviderError("llm", type(exc).__name__) from None
+            timed_out = isinstance(exc, requests.Timeout)
+            raise ProviderError("llm", type(exc).__name__, timeout=timed_out) from None
         status = response.status_code
         if status != 200:
             raise ProviderError("llm", f"HTTP {status}", retryable=status in RETRYABLE)
@@ -127,10 +128,20 @@ class ChatClient:
                     continue
                 self._breaker.failure()
                 metrics.llm_requests.labels("failed").inc()
-                outcome = "timeout" if "Timeout" in exc.reason else "failed"
+                outcome = "timeout" if exc.timeout else "failed"
                 telemetry.record("llm_latency", _ms(started), purpose, outcome)
                 telemetry.record("provider_requests", a=provider_name, b=outcome)
                 log.warning("llm.failed", extra={"reason": exc.reason, "attempts": attempt + 1})
+                return None
+            if time.monotonic() > deadline:
+                # `requests` limits each socket wait, not the whole request, so an
+                # answer can arrive after the deadline. Its caller has given up by
+                # then: it is a timeout, not a success.
+                self._breaker.failure()
+                metrics.llm_requests.labels("failed").inc()
+                telemetry.record("llm_latency", _ms(started), purpose, "timeout")
+                telemetry.record("provider_requests", a=provider_name, b="timeout")
+                log.warning("llm.late", extra={"attempts": attempt + 1})
                 return None
             self._breaker.success()
             metrics.llm_requests.labels("ok").inc()

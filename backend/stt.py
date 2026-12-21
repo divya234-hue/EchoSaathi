@@ -256,6 +256,7 @@ class _Session:
                 reason = "closed by provider"
             except (OSError, TimeoutError, websockets.WebSocketException) as exc:
                 reason = type(exc).__name__
+                timed_out = isinstance(exc, TimeoutError)
             except Exception as exc:
                 # A refused key or a missing device: trying again cannot help.
                 detail = str(exc) if isinstance(exc, SpeechUnavailable) else ""
@@ -265,7 +266,7 @@ class _Session:
                 return
             if opened_at is None:
                 metrics.stt_connects.labels("failed").inc()
-                outcome = "timeout" if reason == "TimeoutError" else "failed"
+                outcome = "timeout" if timed_out else "failed"
                 telemetry.record("provider_requests", a="stt", b=outcome)
             elif loop.time() - opened_at >= STABLE_AFTER_S:
                 attempt = 0

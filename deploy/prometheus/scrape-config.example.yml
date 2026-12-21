@@ -1,0 +1,18 @@
+# Example scrape job for prometheus.yml. Not deployed by this repository.
+#
+# /metrics answers only with the bearer token set in METRICS_TOKEN (404 when it is
+# unset, 401 when the token is wrong). Keep the token in a file readable only by
+# Prometheus; never paste it into this file or commit it.
+scrape_configs:
+  - job_name: echosaathi        # the alert rules select job="echosaathi"
+    scrape_interval: 30s
+    metrics_path: /metrics
+    scheme: https                # http only on a private network
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/echosaathi-metrics-token
+    static_configs:
+      - targets: ["echosaathi.example.internal:8080"]
+
+rule_files:
+  - /etc/prometheus/rules/echosaathi-metrics.rules.yml
