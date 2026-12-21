@@ -492,17 +492,6 @@ uv run python -m harness.cli
 - **Device coverage.** Not tested on a physical phone, in Safari or Firefox, or with a screen reader.
 - **Translations** of the newer Hindi, Bengali and Marathi screens need review by native speakers.
 
-## Roadmap
-
-These items are **planned and not implemented**:
-
-- [ ] A trial with real providers and phone calls, on physical devices
-- [ ] Email verification and password reset
-- [ ] Resuming a conversation after a lost connection
-- [ ] Administration screen
-- [ ] Automatic expiry of saved history
-- [ ] Interrupting a reply while it plays
-
 ## Further documentation
 
 | Document | Contents |
