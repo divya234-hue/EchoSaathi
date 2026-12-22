@@ -1,0 +1,2 @@
+INVALID: a precondition was lost during this run
+20:57:35 AC=0 battery=100% temp=336K display=True FAIL: AC line is 0, not 1; power event 105 at 12/22/2026 20:57:31

@@ -83,3 +83,76 @@ metrics_worker_restarts = Counter(
     ["worker"],  # METRICS_WORKERS
 )
 METRICS_WORKERS = ("sampler", "saver")
+
+# Runtime health (Phase 7A, `app.core.runtime`). Labels are fixed sets: pool is one of
+# RUNTIME_POOLS, state one of POOL_STATES, stat one of LAG_STATS, measurement one of
+# RUNTIME_MEASUREMENTS. Nothing about a user, call or message.
+RUNTIME_POOLS = ("provider", "translation")
+POOL_STATES = ("active", "waiting")
+LAG_STATS = ("p50", "p95", "p99", "max")
+RUNTIME_MEASUREMENTS = ("loop_lag", "rss", "threads", "tasks", "pools", "cleanup")
+loop_lag = Histogram(
+    "runtime_event_loop_lag_seconds",
+    "How late the event loop ran a timer: time the loop was blocked or overloaded",
+    buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+)
+loop_lag_window = Gauge(
+    "runtime_event_loop_lag_window_seconds",
+    "Event-loop lag over the last minute: p50, p95, p99 and max",
+    ["stat"],
+)
+pool_tasks = Gauge(
+    "runtime_pool_tasks",
+    "Work in a thread pool: running (active) or queued (waiting)",
+    ["pool", "state"],
+)
+pool_workers = Gauge("runtime_pool_workers", "Most threads a pool may run at once", ["pool"])
+pool_utilization = Gauge(
+    "runtime_pool_utilization", "Share of a pool's threads busy, 0 to 1", ["pool"]
+)
+rss_bytes = Gauge("runtime_rss_bytes", "Resident memory of this process, in bytes")
+threads = Gauge("runtime_threads", "Python threads alive in this process")
+asyncio_tasks = Gauge("runtime_asyncio_tasks", "Tasks scheduled on the event loop")
+cleanup_tasks = Gauge(
+    "runtime_cleanup_tasks",
+    "Call-closing work still running after its page left: summaries and history saves",
+)
+history_saves_active = Gauge("runtime_history_saves_active", "History saves in progress")
+runtime_available = Gauge(
+    "runtime_measurement_available",
+    "1 if a runtime measurement worked at its last attempt, 0 if it failed or is unsupported",
+    ["measurement"],
+)
+runtime_errors = Counter(
+    "runtime_sampler_errors_total", "Runtime measurements that raised an error", ["measurement"]
+)
+
+# --- Audio forwarding (Phase 7B-0): where captured frames go -----------------
+# One frame is 32 ms of 16 kHz audio. `stage` is one of AUDIO_STAGES:
+#   received  whole frames accepted from the page (or this machine's microphone)
+#   dropped   the oldest queued frame thrown away because the queue was full
+#   sent      frames taken from the queue and sent to the speech provider
+#   gap       silence sent because no frame was queued at a tick
+#   muted     frames replaced by silence while the app was speaking
+# For each session: received = sent + dropped + still queued.
+AUDIO_STAGES = ("received", "dropped", "sent", "gap", "muted")
+audio_frames = Counter("audio_frames_total", "Audio frames by forwarding stage", ["stage"])
+audio_pump_resets = Counter(
+    "audio_pump_resets_total",
+    "Times the forwarding schedule fell more than its limit behind and resumed instead "
+    "of catching up",
+)
+audio_pump_skipped_ticks = Counter(
+    "audio_pump_skipped_ticks_total",
+    "Frame slots given up by those resets: audio that stays queued (or is later dropped)",
+)
+audio_send_seconds = Counter(
+    "audio_send_seconds_total",
+    "Time spent waiting for the speech provider socket to accept frames",
+)
+audio_queue_frames = Gauge(
+    "audio_queue_frames", "Frames waiting to be forwarded, summed over live sessions"
+)
+audio_queue_frames_max = Gauge(
+    "audio_queue_frames_max", "Frames waiting in the fullest session's queue"
+)

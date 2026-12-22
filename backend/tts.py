@@ -13,6 +13,7 @@ import os
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
@@ -168,26 +169,186 @@ def _store(path, pcm):
         fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
         with os.fdopen(fd, "wb") as f:
             f.write(pcm)
-        os.replace(tmp, path)
-        _prune(folder)
+        _clip_index(folder).commit(tmp, path, len(pcm))
     except OSError as exc:
         log.warning("tts.cache_write_failed", extra={"error": type(exc).__name__})
 
 
-def _prune(folder):
-    clips = []
-    for clip in Path(folder).glob("*.pcm"):
+# The cache keeps an index of its clips instead of listing the folder on every
+# store: listing thousands of clips per reply slowed every call (Phase 7B).
+CACHE_RESCAN_S = 600.0       # how often the index is checked against the disk
+_DELETE_ATTEMPTS = 8         # failed deletions one store tolerates before stopping
+
+
+class _ClipIndex:
+    """The clips in one cache folder, oldest first, and their total size.
+
+    The folder is scanned once, on the first store; after that a store costs a
+    dictionary update plus deleting whatever it evicts. Every CACHE_RESCAN_S one
+    store also rescans the folder, outside the lock, to notice clips that others
+    added or removed. Only `*.pcm` counts; the oldest clips (by write time) go first.
+    """
+
+    def __init__(self, folder):
+        self.folder = folder
+        self._lock = threading.Lock()
+        self._clips = OrderedDict()  # name -> bytes, in eviction order (oldest first)
+        self._total = 0              # includes clips whose deletion failed
+        self._loaded = False
+        self._scanned_at = 0.0
+        self._rescanning = False
+        self._changed = {}           # during a rescan: name -> bytes, or None if removed
+
+    @property
+    def total(self):
+        with self._lock:
+            return self._total
+
+    def names(self):
+        with self._lock:
+            return list(self._clips)
+
+    def _scan(self):
+        """[(name, bytes)] of the folder's clips, oldest first. Raises OSError."""
+        clips = []
+        with os.scandir(self.folder) as entries:
+            for entry in entries:
+                if not entry.name.endswith(".pcm"):
+                    continue
+                try:
+                    info = entry.stat()
+                except FileNotFoundError:
+                    continue         # removed while we looked
+                clips.append((info.st_mtime, info.st_size, entry.name))
+        clips.sort()
+        return [(name, size) for _, size, name in clips]
+
+    def _replace(self, clips):
+        self._clips = OrderedDict(clips)
+        self._total = sum(self._clips.values())
+        self._loaded = True
+        self._scanned_at = time.monotonic()
+
+    def _put(self, name, size):
+        old = self._clips.pop(name, None)    # the same text stored again
+        if old is not None:
+            self._total -= old
+        self._clips[name] = size
+        self._total += size
+        if self._rescanning:
+            self._changed.pop(name, None)
+            self._changed[name] = size
+
+    def _evict(self):
+        """Delete the oldest clips until the total fits. Caller holds the lock."""
+        kept = []
+        failures = 0
+        while self._total > CACHE_MAX_BYTES and self._clips and failures < _DELETE_ATTEMPTS:
+            name, size = self._clips.popitem(last=False)   # constant time
+            try:
+                os.unlink(os.path.join(self.folder, name))
+            except FileNotFoundError:
+                pass                 # already gone: the space is free
+            except OSError as exc:
+                # Still on disk (on Windows, a clip being read cannot be deleted),
+                # so it still counts and is retried by a later store.
+                failures += 1
+                kept.append((name, size))
+                log.warning("tts.cache_evict_failed", extra={"error": type(exc).__name__})
+                continue
+            self._total -= size
+            if self._rescanning:
+                self._changed.pop(name, None)
+                self._changed[name] = None
+        if kept:
+            for name, size in reversed(kept):     # back at the oldest end, in order
+                self._clips[name] = size
+                self._clips.move_to_end(name, last=False)
+        if self._total > CACHE_MAX_BYTES:
+            log.warning("tts.cache_over_limit",
+                        extra={"bytes": self._total, "limit": CACHE_MAX_BYTES})
+
+    def commit(self, tmp, path, size):
+        """Rename a written clip into place, record it, then evict.
+
+        Raises OSError only when the rename fails. The rename happens under the
+        lock, so evicting an older copy of the same clip can never delete the new
+        file: the eviction runs either before the rename or after the clip has
+        become the newest entry.
+        """
+        with self._lock:
+            os.replace(tmp, path)
+            if not self._loaded:
+                # One scan; stores arriving meanwhile wait for it instead of scanning.
+                # The new clip is already on disk, so the scan includes it.
+                try:
+                    self._replace(self._scan())
+                except OSError as exc:
+                    # The clip is kept; the next store scans the folder again.
+                    log.warning("tts.cache_scan_failed", extra={"error": type(exc).__name__})
+                    return
+            self._put(os.path.basename(path), size)
+            self._evict()
+            rescan = (not self._rescanning
+                      and time.monotonic() - self._scanned_at >= CACHE_RESCAN_S)
+            if rescan:
+                self._rescanning = True
+                self._changed = {}
+        if rescan:
+            self._rescan()
+
+    def _rescan(self):
         try:
-            info = clip.stat()
-        except OSError:
-            continue                     # another call removed it
-        clips.append((info.st_mtime, info.st_size, clip))
-    excess = sum(size for _, size, _ in clips) - CACHE_MAX_BYTES
-    for _, size, clip in sorted(clips):
-        if excess <= 0:
+            clips = self._scan()
+        except OSError as exc:
+            log.warning("tts.cache_scan_failed", extra={"error": type(exc).__name__})
+            with self._lock:
+                self._rescanning = False
+                self._changed = {}
+                self._scanned_at = time.monotonic()   # try again after the interval
             return
-        clip.unlink(missing_ok=True)
-        excess -= size
+        with self._lock:
+            merged = dict(clips)
+            # Stores and evictions that happened while we were scanning win over
+            # what the scan saw, so a clip stored meanwhile is never dropped.
+            for name, size in self._changed.items():
+                merged.pop(name, None)
+                if size is not None:
+                    merged[name] = size
+            self._rescanning = False
+            self._changed = {}
+            self._replace(merged.items())
+            self._evict()
+
+
+_indexes = {}
+_indexes_lock = threading.Lock()
+
+
+def _index_key(folder):
+    return os.path.normcase(os.path.abspath(folder))
+
+
+def _clip_index(folder):
+    key = _index_key(folder)
+    with _indexes_lock:
+        index = _indexes.get(key)
+        if index is None:
+            index = _indexes[key] = _ClipIndex(key)
+        return index
+
+
+def _reset_clip_index(folder=None):
+    """Forget the index of `folder` (every folder when None), as a restart would.
+
+    For tests: the next store rebuilds it from the disk. Resetting one folder never
+    touches another, so tests that each use their own folder stay independent.
+    """
+    with _indexes_lock:
+        if folder is None:
+            _indexes.clear()
+        else:
+            _indexes.pop(_index_key(folder), None)
 
 
 def _play_and_cache(text, voice, model, rate, mode=MODE_DEFAULT,

@@ -11,6 +11,8 @@ page in talk mode, where the phone is the microphone and the speaker
 import asyncio
 import json
 import logging
+import time
+import weakref
 
 import websockets
 
@@ -37,6 +39,21 @@ MAX_LATE_S = 0.5             # after a longer stall, resume instead of catching 
 log = logging.getLogger("app.stt")
 
 _running = 0                 # sessions whose connection loop is alive
+_live: "weakref.WeakSet[_Session]" = weakref.WeakSet()   # for the queue gauges
+
+
+def _queued() -> list[int]:
+    return [session._queue.qsize() for session in list(_live)]
+
+
+# Read when /metrics is scraped, never on the audio path.
+metrics.audio_queue_frames.set_function(lambda: sum(_queued()))
+metrics.audio_queue_frames_max.set_function(lambda: max(_queued(), default=0))
+_frames_received = metrics.audio_frames.labels("received")
+_frames_dropped = metrics.audio_frames.labels("dropped")
+_frames_sent = metrics.audio_frames.labels("sent")
+_frames_gap = metrics.audio_frames.labels("gap")
+_frames_muted = metrics.audio_frames.labels("muted")
 
 
 def _sessions(change):
@@ -179,12 +196,14 @@ class _Session:
         self.frames_in = 0           # whole frames captured
         self.frames_out = 0          # frames actually sent to Prisma
         self.gaps = 0                # ticks with no frame to send
+        self.dropped = 0             # queued frames thrown away: the queue was full
         self._queue: asyncio.Queue[bytes] = asyncio.Queue(
             maxsize=BROWSER_QUEUE_FRAMES)
         self._task = None
         self._stop = asyncio.Event()
         self._settled = asyncio.Event()   # connected, or given up
         self._failed = False
+        _live.add(self)
 
     async def start(self):
         self._task = asyncio.create_task(self._run())
@@ -205,8 +224,11 @@ class _Session:
 
     def _enqueue(self, frame: bytes):
         self.frames_in += 1
+        _frames_received.inc()
         if self._queue.full():
             self._queue.get_nowait()          # drop the oldest, keep time
+            self.dropped += 1
+            _frames_dropped.inc()
         self._queue.put_nowait(frame)
 
     async def _report(self, state: str):
@@ -306,9 +328,12 @@ class _Session:
     async def _send(self, ws, frame: bytes):
         if self.muted:
             frame = SILENCE
+            _frames_muted.inc()
+        started = time.perf_counter()
         for out in (frame,) if self.phone is None else self.phone.process(frame):
             await ws.send(out)
             self.frames_out += 1
+        metrics.audio_send_seconds.inc(time.perf_counter() - started)
 
     async def _pump(self, ws):
         raise NotImplementedError
@@ -339,6 +364,7 @@ class MicSession(_Session):
                                blocksize=BLOCK, callback=on_audio):
             while not self._stop.is_set():
                 await self._send(ws, await self._queue.get())
+                _frames_sent.inc()
 
 
 class BrowserMic(_Session):
@@ -383,11 +409,17 @@ class BrowserMic(_Session):
         while not self._stop.is_set():
             try:
                 frame = self._queue.get_nowait()
+                _frames_sent.inc()
             except asyncio.QueueEmpty:
                 frame = SILENCE
                 self.gaps += 1
+                _frames_gap.inc()
             sent_at = loop.time()
             await self._send(ws, frame)
+            if sent_at - MAX_LATE_S > due + period:   # measured only; unchanged below
+                metrics.audio_pump_resets.inc()
+                metrics.audio_pump_skipped_ticks.inc(
+                    int((sent_at - MAX_LATE_S - due - period) / period))
             due = max(due + period, sent_at - MAX_LATE_S)
             wake_at = max(due, sent_at + period * MIN_GAP)
             # Timers may fire a moment early, and the floor is the rule.

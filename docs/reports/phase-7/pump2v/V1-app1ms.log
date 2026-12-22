@@ -1,0 +1,36 @@
+
+25 sessions, repeat 1, 180 s
+  opened 25; admission p50 6 / p95 9 / p99 13 ms (n=25)
+  audio pace 100.0%; generator CPU 8.9%
+  transcript       p50 156 / p95 539 / p99 576 ms (n=1500)
+  first_audio      p50 10 / p95 26 / p99 41 ms (n=1500)
+  suggestion       p50 314 / p95 327 / p99 338 ms (n=1500)
+  threads peak 25.0, provider waiting peak 0.0, loop lag p99 peak 16.88 ms, RSS peak 129 MB
+  markers 1500 sent, 1500 answered, 0 lost (0 pending at the end)
+  errors none
+  over time (9 s buckets): pace %, transcript p95 ms, lost %
+         0 s    86.8      32.7     0.0
+         9 s   100.0      32.9     0.0
+        18 s   100.0      33.3     0.0
+        27 s    98.1     192.2     0.0
+        36 s   102.0     286.2     0.0
+        45 s    99.7      32.9     0.0
+        54 s    98.7     165.5     0.0
+        63 s   100.6     185.9     0.0
+        72 s    99.2     202.7     0.0
+        81 s   100.1     187.0     0.0
+        90 s    98.1     350.3     0.0
+        99 s    97.5     541.2     0.0
+       108 s    99.6     592.3     0.0
+       117 s   102.6     383.2     0.0
+       126 s   100.5     403.7     0.0
+       135 s   100.2     321.7     0.0
+       144 s   100.9     284.1     0.0
+       153 s   100.7     254.8     0.0
+       162 s   100.7     139.0     0.0
+       171 s    99.6     115.7     0.0
+       180 s    None      None    None
+  leftovers {'pages': 0.0, 'provider_connections': 0, 'pool_active': 0.0, 'pool_waiting': 0.0, 'cleanup_tasks': 0.0, 'stt_sessions': 0.0, 'asyncio_tasks_added': 0.0} (after 3.0 s)
+  history: 25 of 25 calls saved
+
+Wrote <scratchpad>/p7b/pump2v/V1-app1ms.json

@@ -1,0 +1,136 @@
+{
+  "about": "Load-test scenarios. Every provider is a local stand-in; nothing here calls a real service. Settings not given take the defaults in loadtest/config.py.",
+  "scenarios": {
+    "baseline": {
+      "description": "The original load test: speech in, transcripts out, spoken replies. No language model, translation or history.",
+      "sessions": [10, 25, 50],
+      "duration_s": 20
+    },
+    "full-stack": {
+      "description": "Suggestions and summaries from a language-model stand-in (300 ms), Hindi transcripts translated by a mock translator (150 ms), history on.",
+      "sessions": [10, 25, 50],
+      "duration_s": 30,
+      "history": true,
+      "llm": {"latency_ms": 300, "failure_rate": 0.0},
+      "translation": {"latency_ms": 150, "failure_rate": 0.0},
+      "stt": {"language": "hi"}
+    },
+    "slow-providers": {
+      "description": "Speech recognition answers after 1 s, speech synthesis starts after 3 s, the language model takes 8 s (past its 6 s timeout).",
+      "sessions": [25],
+      "duration_s": 30,
+      "llm": {"latency_ms": 8000, "failure_rate": 0.0},
+      "stt": {"latency_ms": 1000},
+      "tts": {"latency_ms": 3000}
+    },
+    "failing-providers": {
+      "description": "Half of speech-recognition connections, synthesis requests and language-model requests fail.",
+      "sessions": [25],
+      "duration_s": 30,
+      "llm": {"latency_ms": 200, "failure_rate": 0.5},
+      "stt": {"failure_rate": 0.5},
+      "tts": {"failure_rate": 0.5},
+      "events": {"provider_drop_at_s": 12}
+    },
+    "provider-drop": {
+      "description": "The speech-recognition stand-in drops every connection mid-run.",
+      "sessions": [25, 50],
+      "duration_s": 25,
+      "events": {"provider_drop_at_s": 12}
+    },
+    "reconnect-storm": {
+      "description": "Every page drops its connection at the same moment and reconnects at once.",
+      "sessions": [25, 50],
+      "duration_s": 25,
+      "events": {"storm": {"at_s": 10, "jitter_s": 0}}
+    },
+    "spike": {
+      "description": "All sessions open in the same instant.",
+      "sessions": [50],
+      "duration_s": 20,
+      "ramp_s": 0
+    },
+    "translation-overload": {
+      "description": "Every session translates; the mock translator takes 2 s, so most requests meet a full service and are refused as busy.",
+      "sessions": [25],
+      "duration_s": 25,
+      "translation": {"latency_ms": 2000, "failure_rate": 0.0},
+      "stt": {"language": "hi"}
+    },
+    "long-session": {
+      "description": "Sessions held for ten minutes with suggestions and history, to watch audio, memory, threads and tasks over time.",
+      "sessions": [10, 25, 50],
+      "duration_s": 600,
+      "history": true,
+      "llm": {"latency_ms": 300, "failure_rate": 0.0}
+    },
+    "long-60min": {
+      "description": "long-session at 25 sessions for 60 minutes.",
+      "sessions": [25],
+      "duration_s": 3600,
+      "history": true,
+      "llm": {"latency_ms": 300, "failure_rate": 0.0}
+    },
+    "long-control": {
+      "description": "Ten minutes at 25 sessions with no language model and no history: speech in and spoken replies only. Separates the effect of time from the effect of those features.",
+      "sessions": [25],
+      "duration_s": 600
+    },
+    "long-timer1ms": {
+      "description": "Diagnosis only: long-session at 25 sessions with the server process at 1 ms timer resolution (Windows). Compared with long-session at 25, it shows how much timer granularity contributes.",
+      "sessions": [25],
+      "duration_s": 600,
+      "history": true,
+      "llm": {"latency_ms": 300, "failure_rate": 0.0},
+      "server_timer_1ms": true
+    },
+    "long-profile": {
+      "description": "Diagnosis only: long-session at 25 sessions with the event-loop stack sampler on. Not a timing result.",
+      "sessions": [25],
+      "duration_s": 600,
+      "history": true,
+      "llm": {"latency_ms": 300, "failure_rate": 0.0},
+      "profile": {"stacks": true}
+    },
+    "long-memory": {
+      "description": "Diagnosis only: long-session at 25 sessions with allocation tracing (tracemalloc). Much slower; never a timing result.",
+      "sessions": [25],
+      "duration_s": 600,
+      "history": true,
+      "llm": {"latency_ms": 300, "failure_rate": 0.0},
+      "profile": {"stacks": false, "tracemalloc": true}
+    },
+    "separate-generators": {
+      "description": "Load split over two generator processes, to tell the server's limit from the generator's.",
+      "sessions": [50, 100],
+      "duration_s": 20,
+      "generators": 2
+    },
+    "postgres-full-stack": {
+      "description": "full-stack on PostgreSQL.",
+      "sessions": [25],
+      "duration_s": 30,
+      "database": "postgres",
+      "history": true,
+      "llm": {"latency_ms": 300, "failure_rate": 0.0},
+      "translation": {"latency_ms": 150, "failure_rate": 0.0},
+      "stt": {"language": "hi"}
+    },
+    "db-slowdown": {
+      "description": "A lock holds the users table for 5 s while pages reconnect, so sign-in waits.",
+      "sessions": [25],
+      "duration_s": 30,
+      "database": "postgres",
+      "history": true,
+      "events": {"db_slow": {"at_s": 8, "seconds": 5}, "storm": {"at_s": 9, "jitter_s": 0}}
+    },
+    "db-outage": {
+      "description": "PostgreSQL refuses all connections for 10 s while pages reconnect.",
+      "sessions": [25],
+      "duration_s": 35,
+      "database": "postgres",
+      "history": true,
+      "events": {"db_outage": {"at_s": 8, "seconds": 10}, "storm": {"at_s": 10, "jitter_s": 0}}
+    }
+  }
+}

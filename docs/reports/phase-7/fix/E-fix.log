@@ -1,0 +1,36 @@
+
+25 sessions, repeat 1, 600 s
+  opened 25; admission p50 9 / p95 44 / p99 56 ms (n=25)
+  audio pace 99.8%; generator CPU 9.3%
+  transcript       p50 55 / p95 372 / p99 888 ms (n=4966)
+  first_audio      p50 10 / p95 25 / p99 39 ms (n=4975)
+  suggestion       p50 315 / p95 331 / p99 343 ms (n=4966)
+  threads peak 37.0, provider waiting peak 1.0, loop lag p99 peak 37.01 ms, RSS peak 128 MB
+  markers 5000 sent, 4966 answered, 0 lost (34 pending at the end)
+  errors none
+  over time (30 s buckets): pace %, transcript p95 ms, lost %
+         0 s    96.1      64.4     0.0
+        30 s   100.0      90.4     0.0
+        60 s   100.0      70.1     0.0
+        90 s    99.9      70.5     0.0
+       120 s   100.0      82.8     0.0
+       150 s   100.0     100.8     0.0
+       180 s   100.0      83.3     0.0
+       210 s   100.0      82.4     0.0
+       240 s    99.9      97.7     0.0
+       270 s   100.0     107.9     0.0
+       300 s   100.0     107.2     0.0
+       330 s   100.0      93.3     0.0
+       360 s    99.4     227.4     0.0
+       390 s   100.6     135.5     0.0
+       420 s   100.0      92.0     0.0
+       450 s    99.7     316.4     0.0
+       480 s   100.4     133.1     0.0
+       510 s   100.0      87.2     0.0
+       540 s    98.8     422.4     0.0
+       570 s    98.0     969.0    11.8
+       600 s    94.8      None   100.0
+  leftovers {'pages': 0.0, 'provider_connections': 0, 'pool_active': 0.0, 'pool_waiting': 0.0, 'cleanup_tasks': 0.0, 'stt_sessions': 0.0, 'asyncio_tasks_added': 0.0} (after 3.0 s)
+  history: 25 of 25 calls saved
+
+Wrote <scratchpad>/p7b/fix/E-fix.json

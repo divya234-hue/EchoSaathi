@@ -1,7 +1,5 @@
 # EchoSaathi
-
 **A real-time, multilingual AI voice assistant that helps Deaf and non-speaking people hold spoken conversations.**
-
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
 ![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
@@ -9,12 +7,13 @@
 
 EchoSaathi turns the other person's speech into large on-screen text, suggests a reply in their language, and speaks the reply the user chooses. A Python asyncio server connects a React client to streaming speech-to-text, a language model and streaming text-to-speech. An optional pilot bridge carries the same conversation over a phone call through Exotel.
 
-> **Project status:** beta, not yet run in production. Accounts, private history, reconnection, monitoring and a container setup are in place and covered by automated tests with stand-in providers. Telephony is an opt-in pilot. See [Current limitations](#current-limitations) before deploying.
+> **Project status:** beta. **Production readiness has not been established**: the app has not run in production or with real traffic. Accounts, private history, reconnection, monitoring and a container setup are in place and covered by automated tests with stand-in providers. Telephony is an opt-in pilot. See [Current limitations](#current-limitations) before deploying.
 
 ## Table of contents
 
 - [Project overview](#project-overview)
 - [Key features](#key-features)
+- [Screenshots](#screenshots)
 - [System architecture](#system-architecture)
 - [AI voice processing pipeline](#ai-voice-processing-pipeline)
 - [Technology stack](#technology-stack)
@@ -24,14 +23,15 @@ EchoSaathi turns the other person's speech into large on-screen text, suggests a
 - [Environment variables](#environment-variables)
 - [API and WebSocket reference](#api-and-websocket-reference)
 - [Testing](#testing)
+- [Performance under load](#performance-under-load)
 - [Translation evaluation](#translation-evaluation)
 - [Speech recognition benchmark](#speech-recognition-benchmark)
-- [Security considerations](#security-considerations)
+- [Privacy, sign-in and security](#privacy-sign-in-and-security)
 - [Current limitations](#current-limitations)
-- [Roadmap](#roadmap)
+- [Future improvements](#future-improvements)
 - [Further documentation](#further-documentation)
 - [Contributing](#contributing)
-- [License](#license)
+- [Maintainer](#maintainer)
 
 ## Project overview
 
@@ -68,6 +68,17 @@ EchoSaathi turns the other person's speech into large on-screen text, suggests a
 | Accessible interface | Implemented | Keyboard use, visible focus, high contrast and large text; not yet tested with a screen reader |
 | Monitoring | Implemented | Structured logs, health checks and Prometheus metrics |
 | Exotel phone calls | **Pilot** | Inbound calls, routed to the user who owns the number; disabled unless `EXOTEL_WS_TOKEN` is set |
+| Transcript translation | **Off by default** | Hindi↔English under the original words, when the server enables it and the user asks for it; quality not yet reviewed |
+
+## Screenshots
+
+Taken from the running app with a scripted test call; the conversations are sample data.
+
+| A call on a laptop | Listening in the browser | Saved conversations |
+|---|---|---|
+| ![Transcript on the left, quick replies on the right](docs/screenshots/frontend-call.png) | ![The microphone is on, with a sound level and a Pause button](docs/screenshots/frontend-mic-on.png) | ![Dashboard with search, date filters and saved conversations](docs/screenshots/frontend-dashboard.png) |
+
+More screens are in [docs/FRONTEND.md](docs/FRONTEND.md) and [docs/TALK-MODE.md](docs/TALK-MODE.md).
 
 ## System architecture
 
@@ -167,7 +178,8 @@ sequenceDiagram
 - **Private by default.** History is opt-in, because a transcript also holds the other person's words. Every query is limited to the signed-in user.
 - **One process.** Live calls hold audio and sockets in memory, so the app runs as a single process, without Redis.
 - **Optional AI degrades safely.** If the LLM is slow, failing or not configured, the interface keeps its built-in replies and the extracted summary.
-- **Audio caching.** Synthesised replies are cached by text, voice, model, sample rate, voice mode and language, which avoids repeat latency and cost.
+- **Audio caching.** Synthesised replies are cached by text, voice, model, sample rate, voice mode and language, which avoids repeat latency and cost. The cache holds at most 200 MB, oldest clips first out, tracked by an in-memory index so storing a clip does not list the folder.
+- **A finer timer on Windows.** On Windows the server asks for 1 ms timer resolution while it runs, because audio forwarding needs timely wake-ups; see [Performance under load](#performance-under-load).
 
 The reasoning behind these choices is recorded in [docs/DECISIONS.md](docs/DECISIONS.md).
 
@@ -217,7 +229,8 @@ EchoSaathi/
 ├── backend/
 │   ├── server.py             # Entry point
 │   ├── app/
-│   │   ├── core/             # Settings, logging, security, metrics, limits
+│   │   ├── core/             # Settings, logging, security, metrics, limits,
+│   │   │                     # runtime measurements, Windows timer request
 │   │   ├── db/               # Tables and database engine
 │   │   ├── services/         # Accounts, history, phone routes
 │   │   ├── api/              # HTTP endpoints
@@ -243,6 +256,7 @@ EchoSaathi/
 │       ├── i18n/             # en, hi, bn and mr translations
 │       └── test/
 ├── docs/
+├── deploy/prometheus/        # Example alert rules
 ├── .github/workflows/ci.yml
 ├── Dockerfile
 └── compose.yaml
@@ -383,7 +397,7 @@ It listens on this machine only. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers
 
 ## Environment variables
 
-The backend reads `backend/.env`, or `.env` in the repository root if the first file does not exist. Variables already set in the shell take precedence. The main ones:
+The backend reads `backend/.env`, or `.env` in the repository root if the first file does not exist. Variables already set in the shell take precedence. Start from [`backend/.env.example`](backend/.env.example), which holds no real values; never commit the filled-in copy. The main ones:
 
 | Variable | Purpose | Required |
 |---|---|---|
@@ -450,14 +464,29 @@ bun run test
 bun run build
 ```
 
-**Latest verified run**, 21 December 2026, Windows 11 with Python 3.14.10:
+**Latest verified run**, 22 December 2026, Windows 11 with Python 3.14.10:
 
 | Suite | Result |
 |---|---|
-| Backend | 646 tests: 642 passed, 4 skipped (the live API test and three PostgreSQL-only tests); 93% of statements covered, excluding manual tools. On SQLite. The platform suite (263 tests) passed on PostgreSQL 17.12 in phase 4, with none skipped; phase 6 changed no platform code |
-| Frontend | 98 tests passed |
+| Backend | 755 tests: 750 passed, 5 skipped (the live API test, three PostgreSQL-only tests, and one check that runs only on platforms other than Windows); 93% of statements covered, excluding manual tools and the load test. On SQLite. `ruff check`, `ruff format --check` and `mypy` were clean |
+| Frontend | 98 tests passed (`bun run test`). Lint and build were not run again for this update; `web/` has no changes since the last commit |
+
+The platform suite (263 tests at the time) passed on PostgreSQL 17.12 in phase 4 of the upgrade, with none skipped. Later changes, including the server's startup and shutdown in `app/main.py`, have been tested on SQLite only.
 
 A load test with 50 simultaneous simulated calls on one development machine had no errors. It excludes real provider delays. Methods, figures and what was **not** tested, including real provider and phone calls since the latest changes, are in [docs/TESTING.md](docs/TESTING.md).
+
+## Performance under load
+
+Measured on 22 December 2026 on one Windows 11 development machine with the load test in [`backend/loadtest/`](backend/loadtest): 25 simulated browser-microphone calls with history and the language-model stand-in on, and every provider replaced by a local stand-in. The run reports are in [docs/reports/phase-7/](docs/reports/phase-7/README.md); the per-second data and the diagnostic scripts are not. None of this predicts behaviour with real providers, real networks or other machines.
+
+| Finding | Status |
+|---|---|
+| **Speech cache.** Storing a clip used to list and sort the whole cache folder, which slowed the server until audio fell behind. The cache now keeps an in-memory index | Two 10-minute runs: audio kept pace (100%), no frames dropped, no transcript markers lost, memory 123–130 MB and 21–22 threads throughout. The cache reached 152 MB, so **the 200 MB eviction and the ten-minute rescan were not exercised under load**; they are covered by unit tests only |
+| **Audio forwarding on Windows.** Each browser-microphone call forwards one 32 ms frame every 32 ms. On Windows, without a finer timer, the server wakes on a 15.6 ms grid, about 8.5 ms late on average, and forwarding then falls slowly behind: in two 3-minute runs it reached 97.6–98.5% of real time, with transcripts about 2.1–2.2 seconds late (median) | Reproduced twice |
+| **1 ms timer request (Windows only).** The server now asks Windows for 1 ms timer resolution while it runs. Before the server made this request itself, two 3-minute runs made the same request through a load-test switch: wake-ups were 0.6 ms late (median), forwarding kept pace and transcripts arrived in 27–29 ms (median). It costs about 3 percentage points of one CPU core more, and battery on a laptop | **Inconclusive.** In two later runs the same evening, one with the server's own request and one with the test switch, Windows honoured the request for only about 30 seconds per run. Those runs kept 99.7–100% of real time, but transcripts were 156–204 ms late (median) and the backlog grew. Why Windows stopped honouring it has not been established |
+| **Linux** | Not measured at 25 calls since these changes. The production container runs Linux, where the timer request does nothing |
+
+How the timer request starts and stops is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#audio-forwarding-and-the-windows-timer); what to watch in operation is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#windows-and-linux).
 
 ## Translation evaluation
 
@@ -484,19 +513,37 @@ To run it again (requires an API key and may use credits), from `backend/`:
 uv run python -m harness.cli
 ```
 
-## Security considerations
+## Privacy, sign-in and security
 
-- Passwords are hashed with Argon2id. Access tokens are short-lived and stay in page memory; refresh tokens are in an `HttpOnly` cookie, stored hashed and replaced on each use.
+**Sign-in.**
+
+- Accounts are on by default (`AUTH_REQUIRED=1`). Passwords are hashed with Argon2id. Access tokens are short-lived and stay in page memory; refresh tokens are in an `HttpOnly` cookie, stored hashed and replaced on each use.
+- There are three roles. Only operators and administrators can use the server's own microphone.
+- With `AUTH_REQUIRED=0` there are no accounts, and the server listens on this computer only.
 - The WebSocket requires sign-in, checks the page's origin, and limits size, rate and duration.
-- Users can reach only their own conversations and phone calls.
+
+**Privacy.**
+
+- History is off until a user turns it on. Even then, only transcripts, summaries and phone call records are saved; audio is never saved.
+- Users can reach only their own conversations and phone calls, and can delete them.
 - Caller numbers are masked to the last four digits. Logs exclude conversation text and credentials.
 - Audio and reply text are sent to Gnani, and transcript text to the LLM provider when it is configured. Tell the other person they are being transcribed.
+
+**Translation.**
+
+- Transcript translation is off on the server unless `TRANSLATION_ENABLED=1`. Even then, each user switches it on for their own call.
+- The translation is shown under the original words, which are never changed. Its text goes to the configured model provider.
+- Its quality has not been reviewed, and the provider's data-handling terms have not been checked.
 
 [docs/SECURITY.md](docs/SECURITY.md) explains the design and its known gaps, such as no password reset. The project has not had an independent security review.
 
 ## Current limitations
 
+- **Production readiness has not been established.** The app has not run in production, and no performance level is guaranteed.
 - **Not proven with real traffic.** The latest changes were tested with stand-in providers, not with real Gnani, LLM or Exotel services.
+- **Audio timing on Windows is not settled.** Without the 1 ms timer, browser-microphone audio falls behind at 25 calls. The timer request helped in two runs and was ignored by Windows after about 30 seconds in two later ones. See [Performance under load](#performance-under-load).
+- **Load results are narrow.** They come from one Windows development machine with stand-in providers. Linux has not been measured at 25 calls since the latest changes. The speech cache's 200 MB eviction has not been exercised under load.
+- **A long stall leaves lasting delay.** If audio forwarding falls more than 0.5 seconds behind, it resumes instead of catching up. The queued audio then reaches speech recognition up to 4 seconds late until the queue empties or overflows.
 - **No interruption.** The microphone is muted during replies, and overlapping speech is not separated.
 - **Final transcripts only.** Text appears after the speaker pauses.
 - **A lost page connection starts a new conversation on the server.** The page reconnects and keeps its text on screen, but the new summary covers only what follows.
@@ -507,6 +554,20 @@ uv run python -m harness.cli
 - **Device coverage.** Not tested on a physical phone, in Safari or Firefox, or with a screen reader.
 - **Translations** of the newer Hindi, Bengali and Marathi screens need review by native speakers.
 - **Transcript translation is unreviewed.** Hindi↔English, off on the server by default; when an operator turns it on, each user can switch it on in **Call options** and sees the translation under the original words. Its quality has not been checked by native speakers or measured against reviewed reference translations (the offline evaluation exists but its references are unreviewed), it has not been tried against the real model provider, and the provider's data-handling terms have not been verified.
+
+## Future improvements
+
+These follow from the limitations above. None of them is implemented.
+
+- **Audio timing:**
+  - Establish why Windows stopped honouring the timer request, and whether the server can keep it.
+  - Measure Linux at 25 calls.
+  - Decide whether forwarding should catch up after a long stall.
+- **Real-world trials:** test with the real providers, physical phones, Safari, Firefox and a screen reader.
+- **Translation:** have native speakers review the transcript translations and the newer interface translations.
+- **Accounts:** add password reset, email verification and an administration screen.
+- **Conversation:** add echo cancellation so a reply can be interrupted.
+- **Scaling:** share call state so more than one server process can run.
 
 ## Further documentation
 
@@ -519,6 +580,7 @@ uv run python -m harness.cli
 | [Deployment](docs/DEPLOYMENT.md) | Containers, settings, backups and monitoring |
 | [Frontend](docs/FRONTEND.md) | Design system, screens, accessibility results and gaps |
 | [Testing](docs/TESTING.md) | Commands, coverage and load test results |
+| [Phase 7 load-test reports](docs/reports/phase-7/README.md) | The original reports behind [Performance under load](#performance-under-load) |
 | [Technical audit](docs/TECHNICAL_AUDIT.md) | The state of the project before the upgrade |
 | [Implementation report](docs/IMPLEMENTATION_REPORT.md) | What changed, and what remains |
 | [Design decisions](docs/DECISIONS.md) | Choices, alternatives and consequences |
@@ -536,10 +598,6 @@ uv run python -m harness.cli
 5. Open a pull request describing the change and how you tested it.
 
 Never commit API keys, phone numbers, call recordings or voice embeddings.
-
-## License
-
-This repository does not currently include a license file. Until one is added, no permission to reuse, modify or distribute the code is granted. Contact the maintainer with licensing questions.
 
 ## Maintainer
 

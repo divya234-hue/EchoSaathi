@@ -98,7 +98,10 @@ dialled number, or of the only user when sign-in is off. See
 1. `sounddevice` captures 16 kHz audio on the server, or the page sends it as
    binary frames in talk mode.
 2. `stt.py` splits it into 1024-byte frames and sends them at real-time
-   cadence (32 ms at 16 kHz) to `wss://api.vachana.ai/stt/v3/stream`.
+   cadence (32 ms at 16 kHz) to `wss://api.vachana.ai/stt/v3/stream`. In talk
+   mode the frames wait in a queue of up to 128 (4 s) and are forwarded on a
+   fixed schedule; see [Audio forwarding and the Windows
+   timer](#audio-forwarding-and-the-windows-timer).
 3. Prisma closes a VAD segment when it hears ~350 ms of silence and returns one
    final transcript. There are no interim results.
 4. `Call.on_transcript` in `app/websocket/call.py` appends the line, pushes it to the page, and
@@ -118,7 +121,7 @@ dialled number, or of the only user when sign-in is off. See
 |---|---|---|
 | `server.py` | startup: configuration, logging, TLS | hold application logic |
 | `app/main.py`, `app/middleware.py` | routes, shutdown order, request IDs, headers, error format | know about calls |
-| `app/core/` | settings, logging, errors, metrics, rate limits, passwords and tokens | import routes or services |
+| `app/core/` | settings, logging, errors, metrics, rate limits, passwords and tokens, runtime measurements (`runtime.py`), the Windows timer request (`timer.py`) | import routes or services |
 | `app/api/` | HTTP validation, sign-in checks, responses | query the database directly |
 | `app/services/` | accounts, history, phone routes | know about HTTP |
 | `app/db/`, `migrations/` | tables, sessions, schema changes | hold business rules |
@@ -176,6 +179,31 @@ One socket at `/ws`, JSON both ways. `web/src/types.ts` is the source of truth.
 Every server message is additive: the UI ignores unknown `type` values, so
 adding one does not require a coordinated deploy.
 
+### Connection lifecycle
+
+1. **Admission.** A browser first asks `POST /api/ws-ticket` for a single-use
+   ticket (30 seconds) and offers it as a subprotocol; other clients send a
+   bearer token. The handler checks the ticket or token and the page's origin,
+   and refuses with `401` or `403` before the upgrade.
+2. **Start.** The server sends `hello`. Each connection gets its own `Call`.
+   Server microphone mode starts listening straight away, when a microphone
+   is available. Talk mode waits for the page's `start_capture` and answers
+   `capture: ready` once Prisma has accepted the connection.
+3. **While open.** Message size, audio rate, control rate, invalid messages,
+   pages per user and connection length are limited. The server pings every
+   30 seconds, and closes a page that stops reading for 10 seconds.
+4. **End.** `end_call` closes the microphone and the Prisma socket and sends
+   the summary; `new_call` clears the conversation and starts again on the
+   same connection.
+5. **Disconnection.** The server releases the microphone, provider
+   connections and any phone call. A signed-in user with history on keeps what
+   was said. A page that reconnects gets a new conversation.
+6. **Server stop.** Every page is closed with `1001`, and open connections get
+   up to 3 seconds, before the rest of the shutdown (see
+   [DEPLOYMENT.md](DEPLOYMENT.md#startup-shutdown-and-health-checks)).
+
+Limits, close codes and their values are in [WEBSOCKET.md](WEBSOCKET.md).
+
 ## Half-duplex
 
 The microphone hears the speaker. Without a guard, the app transcribes its own
@@ -213,6 +241,85 @@ stored microphone permission) changes with it; iOS Safari needs the
 "Start listening" is a button and not an automatic start; and the first Prisma
 handshake is ~2 s, so frames sent during it are queued (up to
 `BROWSER_QUEUE_FRAMES` = 4 s) rather than dropped.
+
+## Audio forwarding and the Windows timer
+
+**The rule.** In talk mode, `BrowserMic._pump` forwards one queued frame, or
+silence when the queue is empty, every 32 ms on an absolute schedule:
+- A late frame is made up by slightly shorter gaps, never closer together than
+  `MIN_GAP` (0.75 of a period, 24 ms).
+- After a stall of more than `MAX_LATE_S` (0.5 s) it resumes instead of
+  catching up. The frames still queued then reach Prisma later, or are dropped
+  when the 128-frame queue is full.
+
+None of this changed in the latest work.
+
+**Why the timer matters.** The pump keeps up only if, on average, it wakes less
+than about 8 ms after it asked to.
+- Without a finer timer, Windows wakes the event loop on a 15.6 ms grid.
+- In load tests on one Windows development machine (25 talk-mode calls,
+  stand-in providers) the pump woke 8.5–8.7 ms late (median) and fell behind
+  to 97.6–98.5% of real time. Transcripts were then about 2 seconds late.
+- The system-wide timer reading did not predict this: lateness stayed at about
+  8.5 ms even in seconds when Windows reported 1 ms. What matters is whether
+  this process's own request is in effect.
+
+**The request.** On Windows, `app/core/timer.py` asks for 1 ms resolution with
+`timeBeginPeriod(1)` and gives it back with `timeEndPeriod(1)`.
+
+```text
+_lifecycle (app/main.py, an aiohttp cleanup context)
+  TimerResolution().acquire()            first: before threads, sampler, metrics
+  try:
+      provider threads, runtime sampler, metrics
+      yield                              the server runs
+      on stop: drain call work, close translation, stop sampler,
+               save metrics, close the database
+  finally:
+      release()                          last, and also when startup fails
+```
+
+- **Placement.** The release sits in the context's own `finally`. aiohttp's
+  `run_app` runs no cleanup when startup raises, so a separate cleanup context
+  would keep the request after a failed start.
+- **Exactly once.** `acquire` asks once; asking again while it is held does
+  nothing. `release` gives it back only if it was granted, and only once.
+- **Never fatal.** Neither step raises. A missing `winmm`, a failing call or a
+  refused request is logged and the server carries on without the finer timer.
+  The log events are `timer.resolution_requested`, `timer.resolution_released`,
+  `timer.resolution_unavailable`, `timer.resolution_refused` and
+  `timer.resolution_release_failed`. They carry only an error type, a return
+  code or the period.
+- **Other platforms.** On Linux and macOS neither call is made, and the library
+  is never loaded.
+- **Hard kills.** A process killed without a clean stop never reaches the
+  `finally`. Windows drops a process's request when it exits.
+
+**What is verified.**
+- Unit tests with a mocked `winmm` (`tests/test_timer_resolution.py`): one
+  request at startup and one release at the end, also after a failed startup
+  or a failed shutdown; no calls on other platforms; refused or failing calls.
+- Once with the real `make_app()` and `web.run_app()` on Windows, stopped as
+  Ctrl+C stops it: one request (granted), one release 0.7 ms after the stop,
+  and asyncio sleeps 0.54 ms late (median) while running, against 11 ms before
+  and after.
+
+**Trade-off.** Finer wake-ups cost about 3 percentage points of one CPU core
+in the load tests, and battery on a laptop, for as long as the server runs.
+There is no setting to turn the request off.
+
+**Sustained effect: inconclusive.**
+- In two 3-minute runs that made the same request through a load-test switch,
+  the pump woke 0.6 ms late (median), kept pace, and transcripts took
+  27–29 ms (median).
+- In two later runs, one with the server's own request and one with the
+  switch, Windows honoured the request for only about 30 seconds per run. The
+  pump then fell slowly behind again.
+- Why has not been established. On Linux, where the container runs, the request
+  does nothing; 25 calls there have not been measured since these changes.
+
+The run reports, including the lifecycle check, are in
+[reports/phase-7/](reports/phase-7/README.md).
 
 ## Users and data
 
@@ -254,12 +361,26 @@ Shared between users on purpose: the **speech cache**, keyed by text, voice,
 model, rate and language, and, for operators and administrators, the **server's
 microphone**, which is one physical device.
 
+The speech cache holds at most 200 MB; the oldest clips are deleted first. The
+process keeps an index of the clips, built by one scan of the folder on the first
+store and checked against the disk at most every ten minutes, when a clip is
+stored, so storing a clip does not otherwise list the folder. A clip that cannot
+be deleted (on Windows, one being read) still counts towards the limit and is
+tried again by a later store.
+
 ### One process
 
 Live calls hold sockets and audio in memory, as do WebSocket tickets and rate
 limits. A second process would not see them, so run one. Scaling out would need
 shared call state and routing that sends a phone call to the process holding its
 page. Redis is not used, because it would not solve that by itself.
+
+Inside the process, blocking provider work (speech synthesis, suggestions,
+summaries) shares one pool of `PROVIDER_THREADS` (64) threads, and its queue has
+no limit. Translation has its own small pool, which refuses work when it is full.
+Both pools, event-loop lag, memory, threads and unfinished call-closing work are
+exported on `/metrics`: see
+[Runtime measurements](DEPLOYMENT.md#runtime-measurements).
 
 ## Reply chips and the reply language
 
@@ -366,6 +487,8 @@ These are the only numbers that belong in a demo. Anything else is an adjective.
 | credits exhausted (402) | surfaces `error`; nothing else can be done locally |
 | page loses its connection | `web/src/ws.ts` reconnects with backoff and resumes listening; the server starts a new conversation |
 | speech-to-text drops | up to five reconnections; the page shows `reconnecting`, then `ready` or `failed` |
+| talk-mode audio falls behind (for example, coarse timer wake-ups on Windows) | frames wait in the 4-second queue; after 0.5 s behind, forwarding resumes without catching up (`audio_pump_resets_total`); a full queue drops its oldest frame (`audio_frames_total{stage="dropped"}`) |
+| Windows refuses or lacks the 1 ms timer request | logged (`timer.resolution_refused` or `timer.resolution_unavailable`); the server runs with the default timer |
 | page stops reading | closed after 10 s, so one stalled client cannot hold a call |
 | database down | `/readyz` answers 503; sign-in and history fail; calls already open continue, but are not saved |
 | chat model keeps failing | calls to it pause for 30 s after five failures in a row |

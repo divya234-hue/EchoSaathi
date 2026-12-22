@@ -1,0 +1,36 @@
+
+25 sessions, repeat 1, 600 s
+  opened 25; admission p50 8 / p95 14 / p99 26 ms (n=25)
+  audio pace 100.0%; generator CPU 9.4%
+  transcript       p50 38 / p95 90 / p99 113 ms (n=5000)
+  first_audio      p50 10 / p95 24 / p99 38 ms (n=4975)
+  suggestion       p50 312 / p95 327 / p99 342 ms (n=5000)
+  threads peak 22.0, provider waiting peak 0.0, loop lag p99 peak 19.64 ms, RSS peak 129 MB
+  markers 5000 sent, 5000 answered, 0 lost (0 pending at the end)
+  errors none
+  over time (30 s buckets): pace %, transcript p95 ms, lost %
+         0 s    95.9      51.1     0.0
+        30 s   100.0      75.5     0.0
+        60 s   100.0      57.4     0.0
+        90 s   100.0      71.3     0.0
+       120 s    99.9      76.4     0.0
+       150 s   100.2      55.7     0.0
+       180 s   100.0      74.0     0.0
+       210 s   100.0      70.7     0.0
+       240 s   100.0      90.3     0.0
+       270 s   100.0      75.9     0.0
+       300 s    99.9      97.0     0.0
+       330 s   100.0     113.3     0.0
+       360 s   100.1     116.7     0.0
+       390 s   100.0     135.7     0.0
+       420 s   100.0      99.1     0.0
+       450 s   100.0     103.2     0.0
+       480 s    99.9      96.7     0.0
+       510 s   100.1      75.0     0.0
+       540 s    99.9      76.7     0.0
+       570 s   100.0      81.3     0.0
+       600 s    None      87.2     0.0
+  leftovers {'pages': 0.0, 'provider_connections': 0, 'pool_active': 0.0, 'pool_waiting': 0.0, 'cleanup_tasks': 0.0, 'stt_sessions': 0.0, 'asyncio_tasks_added': 0.0} (after 3.0 s)
+  history: 25 of 25 calls saved
+
+Wrote <scratchpad>/p7b/ab2/D-prune-off.json

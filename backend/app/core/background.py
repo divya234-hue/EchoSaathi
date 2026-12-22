@@ -16,6 +16,11 @@ class Cleanup:
         task.add_done_callback(self._tasks.discard)
         await asyncio.shield(task)
 
+    @property
+    def count(self) -> int:
+        """Work started and not yet finished."""
+        return len(self._tasks)
+
     async def drain(self, timeout: float) -> None:
         """Called at shutdown, before the database closes."""
         if self._tasks:

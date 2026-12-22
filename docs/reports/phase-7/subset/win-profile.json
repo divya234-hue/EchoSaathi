@@ -1,0 +1,4251 @@
+{
+  "schema_version": 2,
+  "kind": "synthetic",
+  "scenario": "long-profile",
+  "config": {
+    "description": "Diagnosis only: long-session at 25 sessions with the event-loop stack sampler on. Not a timing result.",
+    "sessions": [
+      25
+    ],
+    "duration_s": 600,
+    "ramp_s": 0.5,
+    "generators": 1,
+    "database": "sqlite",
+    "history": true,
+    "llm": {
+      "latency_ms": 300,
+      "failure_rate": 0.0
+    },
+    "translation": null,
+    "stt": {
+      "latency_ms": 0,
+      "failure_rate": 0.0,
+      "language": "en"
+    },
+    "tts": {
+      "latency_ms": 0,
+      "failure_rate": 0.0
+    },
+    "events": {
+      "provider_drop_at_s": null,
+      "storm": null,
+      "db_slow": null,
+      "db_outage": null
+    },
+    "settle_s": 3.0,
+    "seed": 7,
+    "bucket_s": null,
+    "profile": {
+      "stacks": true
+    },
+    "server_timer_1ms": false
+  },
+  "environment": {
+    "platform": "Windows 11",
+    "machine": "AMD64",
+    "cpu_count": 16,
+    "python": "3.14.10",
+    "git": {
+      "commit": "329bd9927fb40d30b28ba6e96f70d2432280bb39",
+      "dirty": true
+    },
+    "database": {
+      "kind": "sqlite",
+      "version": "SQLite 3.53.1"
+    },
+    "generators": 1,
+    "providers": "local stand-ins (no real provider calls)",
+    "topology": "server, stand-ins and generators on one machine"
+  },
+  "runs": [
+    {
+      "repeat": 1,
+      "sessions": 25,
+      "duration_s": 600,
+      "started_at": "2026-12-22T13:28:20+00:00",
+      "sessions_opened": 25,
+      "latency_ms": {
+        "admission": {
+          "count": 25,
+          "p50": 6.6,
+          "p95": 50.3,
+          "p99": 56.6,
+          "max": 56.6
+        },
+        "transcript": {
+          "count": 1010,
+          "p50": 406.8,
+          "p95": 4024.4,
+          "p99": 4232.4,
+          "max": 4299.9
+        },
+        "first_audio": {
+          "count": 4796,
+          "p50": 18.1,
+          "p95": 2100.1,
+          "p99": 2804.1,
+          "max": 3007.5
+        },
+        "suggestion": {
+          "count": 1010,
+          "p50": 316.9,
+          "p95": 378.6,
+          "p99": 413.6,
+          "max": 457.5
+        },
+        "translation": {
+          "count": 0,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "recovery": {
+          "count": 0,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "storm_reconnect": {
+          "count": 0,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        }
+      },
+      "audio_pace_pct": 64.1,
+      "generator_pace_pct": 100.0,
+      "generator_cpu_pct": 8.8,
+      "errors": {
+        "error:too_many_replies": 188
+      },
+      "translation": {},
+      "provider": {
+        "recovered": 0,
+        "storm_failed": 0,
+        "stand_in_counts": {
+          "stt_connects": 25,
+          "markers": 1010,
+          "llm_suggest": 1010,
+          "tts_requests": 4754,
+          "tts_abandoned": 2
+        }
+      },
+      "server": {
+        "samples": 546,
+        "rss_bytes": {
+          "start": 114196480.0,
+          "peak": 192348160.0,
+          "end": 191905792.0
+        },
+        "threads": {
+          "start": 4.0,
+          "peak": 44.0,
+          "end": 44.0
+        },
+        "asyncio_tasks": {
+          "start": 6.0,
+          "peak": 256.0,
+          "end": 250.0
+        },
+        "loop_lag_ms": {
+          "p99_peak": 223.09,
+          "max_peak": 261.49
+        },
+        "pools": {
+          "provider_active_peak": 29.0,
+          "provider_waiting_peak": 0.0,
+          "translation_active_peak": 0.0
+        },
+        "cleanup_tasks": {
+          "start": 0.0,
+          "peak": 0.0,
+          "end": 0.0
+        }
+      },
+      "leftovers": {
+        "pages": 0.0,
+        "provider_connections": 0,
+        "pool_active": 0.0,
+        "pool_waiting": 0.0,
+        "cleanup_tasks": 0.0,
+        "stt_sessions": 0.0,
+        "asyncio_tasks_added": 0.0
+      },
+      "seconds_to_clean": 4.0,
+      "history": {
+        "enabled": true,
+        "conversations_saved": 25,
+        "calls_ended": 25
+      },
+      "events": {
+        "profile_start": null
+      },
+      "database": {
+        "kind": "sqlite",
+        "version": "SQLite 3.53.1"
+      },
+      "markers": {
+        "sent": 5000,
+        "answered": 1010,
+        "lost": 3890,
+        "unanswered_at_end": 100,
+        "unmatched_transcripts": 0,
+        "duplicate_transcripts": 0
+      },
+      "host_timer_ms": {
+        "start": 1.0,
+        "end": 1.0
+      },
+      "server_timer_1ms": false,
+      "timeseries": {
+        "bucket_s": 30.0,
+        "buckets": [
+          {
+            "start_s": 0.0,
+            "end_s": 30.0,
+            "pace_pct": 95.7,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 66.8,
+              "p95": 162.1,
+              "p99": 183.9,
+              "max": 184.8
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 10.9,
+              "p95": 35.5,
+              "p99": 40.2,
+              "max": 69.6
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 317.1,
+              "p95": 328.2,
+              "p99": 340.2,
+              "max": 346.2
+            },
+            "audio_frames": {
+              "received": 22960.0,
+              "dropped": 0.0,
+              "sent": 22858.0,
+              "gap": 25.0,
+              "muted": 2390.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.09,
+            "audio_queue_peak": 117.0,
+            "audio_queue_max_peak": 5.0,
+            "loop_lag": {
+              "ticks": 119.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 16.89,
+              "window_max_peak_ms": 16.89
+            },
+            "rss_mb_peak": 127.6,
+            "threads_peak": 25.0,
+            "asyncio_tasks_peak": 197.0,
+            "provider_active_peak": 16.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 17.9,
+            "generator_lag_ms": {
+              "p99": 15.3,
+              "max": 15.5
+            }
+          },
+          {
+            "start_s": 30.0,
+            "end_s": 60.0,
+            "pace_pct": 99.7,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 179.8,
+              "p95": 236.4,
+              "p99": 253.1,
+              "max": 260.2
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 11.1,
+              "p95": 74.2,
+              "p99": 109.7,
+              "max": 125.5
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 314.4,
+              "p95": 333.8,
+              "p99": 345.8,
+              "max": 348.5
+            },
+            "audio_frames": {
+              "received": 23115.0,
+              "dropped": 0.0,
+              "sent": 23056.0,
+              "gap": 0.0,
+              "muted": 2229.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.129,
+            "audio_queue_peak": 194.0,
+            "audio_queue_max_peak": 8.0,
+            "loop_lag": {
+              "ticks": 115.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 16.89,
+              "window_max_peak_ms": 22.35
+            },
+            "rss_mb_peak": 130.2,
+            "threads_peak": 26.0,
+            "asyncio_tasks_peak": 196.0,
+            "provider_active_peak": 15.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.1,
+            "generator_lag_ms": {
+              "p99": 16.7,
+              "max": 17.7
+            }
+          },
+          {
+            "start_s": 60.0,
+            "end_s": 90.0,
+            "pace_pct": 94.8,
+            "markers_sent": 250,
+            "markers_lost": 63,
+            "markers_lost_pct": 25.2,
+            "transcript_ms": {
+              "count": 187,
+              "p50": 608.4,
+              "p95": 2197.0,
+              "p99": 2258.5,
+              "max": 2276.0
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 12.2,
+              "p95": 113.9,
+              "p99": 248.0,
+              "max": 249.5
+            },
+            "suggestion_ms": {
+              "count": 162,
+              "p50": 317.0,
+              "p95": 360.7,
+              "p99": 431.8,
+              "max": 447.9
+            },
+            "audio_frames": {
+              "received": 23417.0,
+              "dropped": 0.0,
+              "sent": 22191.0,
+              "gap": 0.0,
+              "muted": 2675.0
+            },
+            "audio_pump_resets": 1822.0,
+            "audio_skipped_ticks": 445.0,
+            "audio_send_ms_avg": 0.18,
+            "audio_queue_peak": 1387.0,
+            "audio_queue_max_peak": 56.0,
+            "loop_lag": {
+              "ticks": 115.0,
+              "over_50ms_pct": 2.61,
+              "over_100ms_pct": 0.87,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 67.55,
+              "window_max_peak_ms": 119.79
+            },
+            "rss_mb_peak": 135.8,
+            "threads_peak": 36.0,
+            "asyncio_tasks_peak": 199.0,
+            "provider_active_peak": 18.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.0,
+            "generator_lag_ms": {
+              "p99": 17.5,
+              "max": 26.3
+            }
+          },
+          {
+            "start_s": 90.0,
+            "end_s": 120.0,
+            "pace_pct": 89.6,
+            "markers_sent": 250,
+            "markers_lost": 75,
+            "markers_lost_pct": 30.0,
+            "transcript_ms": {
+              "count": 175,
+              "p50": 3134.5,
+              "p95": 3876.0,
+              "p99": 3887.1,
+              "max": 3893.1
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 12.3,
+              "p95": 91.8,
+              "p99": 124.4,
+              "max": 159.7
+            },
+            "suggestion_ms": {
+              "count": 200,
+              "p50": 315.2,
+              "p95": 351.4,
+              "p99": 404.4,
+              "max": 416.5
+            },
+            "audio_frames": {
+              "received": 23552.0,
+              "dropped": 651.0,
+              "sent": 21116.0,
+              "gap": 0.0,
+              "muted": 3098.0
+            },
+            "audio_pump_resets": 2460.0,
+            "audio_skipped_ticks": 1454.0,
+            "audio_send_ms_avg": 0.206,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 114.0,
+              "over_50ms_pct": 7.02,
+              "over_100ms_pct": 0.88,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 97.72,
+              "window_max_peak_ms": 119.79
+            },
+            "rss_mb_peak": 142.9,
+            "threads_peak": 41.0,
+            "asyncio_tasks_peak": 205.0,
+            "provider_active_peak": 24.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.2,
+            "generator_lag_ms": {
+              "p99": 16.3,
+              "max": 33.1
+            }
+          },
+          {
+            "start_s": 120.0,
+            "end_s": 150.0,
+            "pace_pct": 85.5,
+            "markers_sent": 250,
+            "markers_lost": 199,
+            "markers_lost_pct": 79.6,
+            "transcript_ms": {
+              "count": 51,
+              "p50": 4000.8,
+              "p95": 4027.8,
+              "p99": 4045.6,
+              "max": 4045.6
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 11.3,
+              "p95": 85.9,
+              "p99": 121.3,
+              "max": 128.3
+            },
+            "suggestion_ms": {
+              "count": 51,
+              "p50": 346.3,
+              "p95": 407.0,
+              "p99": 418.2,
+              "max": 418.2
+            },
+            "audio_frames": {
+              "received": 23481.0,
+              "dropped": 3394.0,
+              "sent": 20067.0,
+              "gap": 0.0,
+              "muted": 3554.0
+            },
+            "audio_pump_resets": 3597.0,
+            "audio_skipped_ticks": 2106.0,
+            "audio_send_ms_avg": 0.233,
+            "audio_queue_peak": 3196.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 112.0,
+              "over_50ms_pct": 16.96,
+              "over_100ms_pct": 0.89,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 97.72,
+              "window_max_peak_ms": 134.43
+            },
+            "rss_mb_peak": 146.7,
+            "threads_peak": 43.0,
+            "asyncio_tasks_peak": 211.0,
+            "provider_active_peak": 27.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.2,
+            "generator_lag_ms": {
+              "p99": 16.8,
+              "max": 18.8
+            }
+          },
+          {
+            "start_s": 150.0,
+            "end_s": 180.0,
+            "pace_pct": 80.8,
+            "markers_sent": 250,
+            "markers_lost": 218,
+            "markers_lost_pct": 87.2,
+            "transcript_ms": {
+              "count": 32,
+              "p50": 4011.8,
+              "p95": 4062.4,
+              "p99": 4207.7,
+              "max": 4207.7
+            },
+            "first_audio_ms": {
+              "count": 249,
+              "p50": 11.4,
+              "p95": 92.9,
+              "p99": 138.7,
+              "max": 241.6
+            },
+            "suggestion_ms": {
+              "count": 21,
+              "p50": 350.5,
+              "p95": 379.3,
+              "p99": 457.5,
+              "max": 457.5
+            },
+            "audio_frames": {
+              "received": 23268.0,
+              "dropped": 4479.0,
+              "sent": 18807.0,
+              "gap": 0.0,
+              "muted": 4046.0
+            },
+            "audio_pump_resets": 3307.0,
+            "audio_skipped_ticks": 3021.0,
+            "audio_send_ms_avg": 0.282,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 109.0,
+              "over_50ms_pct": 17.43,
+              "over_100ms_pct": 1.83,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 113.41,
+              "window_max_peak_ms": 134.43
+            },
+            "rss_mb_peak": 147.2,
+            "threads_peak": 43.0,
+            "asyncio_tasks_peak": 209.0,
+            "provider_active_peak": 26.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.9,
+            "generator_lag_ms": {
+              "p99": 15.9,
+              "max": 17.7
+            }
+          },
+          {
+            "start_s": 180.0,
+            "end_s": 210.0,
+            "pace_pct": 80.0,
+            "markers_sent": 250,
+            "markers_lost": 244,
+            "markers_lost_pct": 97.6,
+            "transcript_ms": {
+              "count": 6,
+              "p50": 4016.6,
+              "p95": 4031.5,
+              "p99": 4031.5,
+              "max": 4031.5
+            },
+            "first_audio_ms": {
+              "count": 248,
+              "p50": 12.7,
+              "p95": 63.3,
+              "p99": 95.8,
+              "max": 112.1
+            },
+            "suggestion_ms": {
+              "count": 14,
+              "p50": 357.8,
+              "p95": 406.8,
+              "p99": 406.8,
+              "max": 406.8
+            },
+            "audio_frames": {
+              "received": 23953.0,
+              "dropped": 4804.0,
+              "sent": 19184.0,
+              "gap": 0.0,
+              "muted": 4718.0
+            },
+            "audio_pump_resets": 3438.0,
+            "audio_skipped_ticks": 3209.0,
+            "audio_send_ms_avg": 0.298,
+            "audio_queue_peak": 3197.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 112.0,
+              "over_50ms_pct": 17.86,
+              "over_100ms_pct": 3.57,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 113.41,
+              "window_max_peak_ms": 134.43
+            },
+            "rss_mb_peak": 146.4,
+            "threads_peak": 43.0,
+            "asyncio_tasks_peak": 206.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 19.6,
+            "generator_lag_ms": {
+              "p99": 15.8,
+              "max": 16.4
+            }
+          },
+          {
+            "start_s": 210.0,
+            "end_s": 240.0,
+            "pace_pct": 78.3,
+            "markers_sent": 250,
+            "markers_lost": 222,
+            "markers_lost_pct": 88.8,
+            "transcript_ms": {
+              "count": 28,
+              "p50": 4007.1,
+              "p95": 4029.2,
+              "p99": 4065.4,
+              "max": 4065.4
+            },
+            "first_audio_ms": {
+              "count": 246,
+              "p50": 12.1,
+              "p95": 72.0,
+              "p99": 109.9,
+              "max": 140.8
+            },
+            "suggestion_ms": {
+              "count": 22,
+              "p50": 347.2,
+              "p95": 378.6,
+              "p99": 386.5,
+              "max": 386.5
+            },
+            "audio_frames": {
+              "received": 23301.0,
+              "dropped": 5047.0,
+              "sent": 18234.0,
+              "gap": 0.0,
+              "muted": 4944.0
+            },
+            "audio_pump_resets": 4238.0,
+            "audio_skipped_ticks": 3339.0,
+            "audio_send_ms_avg": 0.324,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 108.0,
+              "over_50ms_pct": 22.22,
+              "over_100ms_pct": 6.48,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 125.27,
+              "window_max_peak_ms": 148.91
+            },
+            "rss_mb_peak": 152.1,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 207.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.4,
+            "generator_lag_ms": {
+              "p99": 16.4,
+              "max": 35.2
+            }
+          },
+          {
+            "start_s": 240.0,
+            "end_s": 270.0,
+            "pace_pct": 80.3,
+            "markers_sent": 250,
+            "markers_lost": 246,
+            "markers_lost_pct": 98.4,
+            "transcript_ms": {
+              "count": 4,
+              "p50": 4020.2,
+              "p95": 4030.6,
+              "p99": 4030.6,
+              "max": 4030.6
+            },
+            "first_audio_ms": {
+              "count": 246,
+              "p50": 13.5,
+              "p95": 76.5,
+              "p99": 108.7,
+              "max": 123.0
+            },
+            "suggestion_ms": {
+              "count": 12,
+              "p50": 346.2,
+              "p95": 405.5,
+              "p99": 405.5,
+              "max": 405.5
+            },
+            "audio_frames": {
+              "received": 23047.0,
+              "dropped": 4521.0,
+              "sent": 18508.0,
+              "gap": 0.0,
+              "muted": 5456.0
+            },
+            "audio_pump_resets": 6307.0,
+            "audio_skipped_ticks": 2724.0,
+            "audio_send_ms_avg": 0.308,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 109.0,
+              "over_50ms_pct": 17.43,
+              "over_100ms_pct": 2.75,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 125.27,
+              "window_max_peak_ms": 148.91
+            },
+            "rss_mb_peak": 153.0,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 207.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.2,
+            "generator_lag_ms": {
+              "p99": 15.8,
+              "max": 17.0
+            }
+          },
+          {
+            "start_s": 270.0,
+            "end_s": 300.0,
+            "pace_pct": 67.9,
+            "markers_sent": 250,
+            "markers_lost": 250,
+            "markers_lost_pct": 100.0,
+            "transcript_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "first_audio_ms": {
+              "count": 246,
+              "p50": 10.6,
+              "p95": 39.5,
+              "p99": 94.9,
+              "max": 130.1
+            },
+            "suggestion_ms": {
+              "count": 1,
+              "p50": 349.0,
+              "p95": 349.0,
+              "p99": 349.0,
+              "max": 349.0
+            },
+            "audio_frames": {
+              "received": 24013.0,
+              "dropped": 7697.0,
+              "sent": 16314.0,
+              "gap": 0.0,
+              "muted": 6163.0
+            },
+            "audio_pump_resets": 5163.0,
+            "audio_skipped_ticks": 5373.0,
+            "audio_send_ms_avg": 0.463,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 107.0,
+              "over_50ms_pct": 36.45,
+              "over_100ms_pct": 4.67,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 125.27,
+              "window_max_peak_ms": 148.91
+            },
+            "rss_mb_peak": 156.3,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 206.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 15.9,
+            "generator_lag_ms": {
+              "p99": 15.8,
+              "max": 16.2
+            }
+          },
+          {
+            "start_s": 300.0,
+            "end_s": 330.0,
+            "pace_pct": 59.4,
+            "markers_sent": 250,
+            "markers_lost": 249,
+            "markers_lost_pct": 99.6,
+            "transcript_ms": {
+              "count": 1,
+              "p50": 4073.6,
+              "p95": 4073.6,
+              "p99": 4073.6,
+              "max": 4073.6
+            },
+            "first_audio_ms": {
+              "count": 246,
+              "p50": 10.6,
+              "p95": 68.6,
+              "p99": 99.3,
+              "max": 126.3
+            },
+            "suggestion_ms": {
+              "count": 1,
+              "p50": 361.2,
+              "p95": 361.2,
+              "p99": 361.2,
+              "max": 361.2
+            },
+            "audio_frames": {
+              "received": 22736.0,
+              "dropped": 9191.0,
+              "sent": 13526.0,
+              "gap": 0.0,
+              "muted": 6565.0
+            },
+            "audio_pump_resets": 6499.0,
+            "audio_skipped_ticks": 6538.0,
+            "audio_send_ms_avg": 0.598,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 98.0,
+              "over_50ms_pct": 43.88,
+              "over_100ms_pct": 9.18,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 165.79,
+              "window_max_peak_ms": 206.04
+            },
+            "rss_mb_peak": 162.4,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 206.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 17.5,
+            "generator_lag_ms": {
+              "p99": 15.2,
+              "max": 16.8
+            }
+          },
+          {
+            "start_s": 330.0,
+            "end_s": 360.0,
+            "pace_pct": 58.4,
+            "markers_sent": 250,
+            "markers_lost": 250,
+            "markers_lost_pct": 100.0,
+            "transcript_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "first_audio_ms": {
+              "count": 244,
+              "p50": 10.9,
+              "p95": 60.3,
+              "p99": 92.9,
+              "max": 102.2
+            },
+            "suggestion_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "audio_frames": {
+              "received": 23700.0,
+              "dropped": 9860.0,
+              "sent": 13840.0,
+              "gap": 0.0,
+              "muted": 7523.0
+            },
+            "audio_pump_resets": 6192.0,
+            "audio_skipped_ticks": 7078.0,
+            "audio_send_ms_avg": 0.659,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 102.0,
+              "over_50ms_pct": 47.06,
+              "over_100ms_pct": 13.73,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 185.39,
+              "window_max_peak_ms": 206.04
+            },
+            "rss_mb_peak": 165.3,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 207.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 15.7,
+            "generator_lag_ms": {
+              "p99": 15.7,
+              "max": 22.1
+            }
+          },
+          {
+            "start_s": 360.0,
+            "end_s": 390.0,
+            "pace_pct": 55.0,
+            "markers_sent": 250,
+            "markers_lost": 250,
+            "markers_lost_pct": 100.0,
+            "transcript_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 10.0,
+              "p95": 40.0,
+              "p99": 91.1,
+              "max": 173.5
+            },
+            "suggestion_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "audio_frames": {
+              "received": 23758.0,
+              "dropped": 10681.0,
+              "sent": 13080.0,
+              "gap": 0.0,
+              "muted": 7854.0
+            },
+            "audio_pump_resets": 6596.0,
+            "audio_skipped_ticks": 7721.0,
+            "audio_send_ms_avg": 0.734,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 100.0,
+              "over_50ms_pct": 50.0,
+              "over_100ms_pct": 14.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 186.06,
+              "window_max_peak_ms": 206.04
+            },
+            "rss_mb_peak": 169.9,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 206.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 15.8,
+            "generator_lag_ms": {
+              "p99": 14.7,
+              "max": 40.5
+            }
+          },
+          {
+            "start_s": 390.0,
+            "end_s": 420.0,
+            "pace_pct": 51.7,
+            "markers_sent": 250,
+            "markers_lost": 250,
+            "markers_lost_pct": 100.0,
+            "transcript_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 17.3,
+              "p95": 115.0,
+              "p99": 162.5,
+              "max": 164.7
+            },
+            "suggestion_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "audio_frames": {
+              "received": 23039.0,
+              "dropped": 11127.0,
+              "sent": 11907.0,
+              "gap": 0.0,
+              "muted": 7617.0
+            },
+            "audio_pump_resets": 7879.0,
+            "audio_skipped_ticks": 7783.0,
+            "audio_send_ms_avg": 0.767,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 96.0,
+              "over_50ms_pct": 45.83,
+              "over_100ms_pct": 18.75,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 188.78,
+              "window_max_peak_ms": 205.57
+            },
+            "rss_mb_peak": 173.9,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 206.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.6,
+            "generator_lag_ms": {
+              "p99": 15.6,
+              "max": 21.5
+            }
+          },
+          {
+            "start_s": 420.0,
+            "end_s": 450.0,
+            "pace_pct": 46.7,
+            "markers_sent": 250,
+            "markers_lost": 233,
+            "markers_lost_pct": 93.2,
+            "transcript_ms": {
+              "count": 17,
+              "p50": 4158.9,
+              "p95": 4299.9,
+              "p99": 4299.9,
+              "max": 4299.9
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 43.4,
+              "p95": 198.7,
+              "p99": 249.0,
+              "max": 260.2
+            },
+            "suggestion_ms": {
+              "count": 7,
+              "p50": 337.2,
+              "p95": 365.6,
+              "p99": 365.6,
+              "max": 365.6
+            },
+            "audio_frames": {
+              "received": 23598.0,
+              "dropped": 12580.0,
+              "sent": 11018.0,
+              "gap": 0.0,
+              "muted": 9068.0
+            },
+            "audio_pump_resets": 7246.0,
+            "audio_skipped_ticks": 9314.0,
+            "audio_send_ms_avg": 0.985,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 96.0,
+              "over_50ms_pct": 59.38,
+              "over_100ms_pct": 27.08,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 205.57,
+              "window_max_peak_ms": 222.95
+            },
+            "rss_mb_peak": 178.8,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 206.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 19.9,
+            "generator_lag_ms": {
+              "p99": 15.2,
+              "max": 15.4
+            }
+          },
+          {
+            "start_s": 450.0,
+            "end_s": 480.0,
+            "pace_pct": 34.3,
+            "markers_sent": 250,
+            "markers_lost": 244,
+            "markers_lost_pct": 97.6,
+            "transcript_ms": {
+              "count": 6,
+              "p50": 4233.2,
+              "p95": 4284.7,
+              "p99": 4284.7,
+              "max": 4284.7
+            },
+            "first_audio_ms": {
+              "count": 239,
+              "p50": 445.0,
+              "p95": 2282.7,
+              "p99": 2742.5,
+              "max": 2945.5
+            },
+            "suggestion_ms": {
+              "count": 16,
+              "p50": 403.4,
+              "p95": 432.3,
+              "p99": 432.3,
+              "max": 432.3
+            },
+            "audio_frames": {
+              "received": 22988.0,
+              "dropped": 15110.0,
+              "sent": 7879.0,
+              "gap": 0.0,
+              "muted": 7412.0
+            },
+            "audio_pump_resets": 7412.0,
+            "audio_skipped_ticks": 11559.0,
+            "audio_send_ms_avg": 1.237,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 88.0,
+              "over_50ms_pct": 78.41,
+              "over_100ms_pct": 30.68,
+              "over_250ms_pct": 1.14,
+              "window_p99_peak_ms": 223.09,
+              "window_max_peak_ms": 261.49
+            },
+            "rss_mb_peak": 183.4,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 231.0,
+            "provider_active_peak": 29.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 17.0,
+            "generator_lag_ms": {
+              "p99": 15.8,
+              "max": 16.8
+            }
+          },
+          {
+            "start_s": 480.0,
+            "end_s": 510.0,
+            "pace_pct": 31.0,
+            "markers_sent": 250,
+            "markers_lost": 248,
+            "markers_lost_pct": 99.2,
+            "transcript_ms": {
+              "count": 2,
+              "p50": 4232.9,
+              "p95": 4286.2,
+              "p99": 4286.2,
+              "max": 4286.2
+            },
+            "first_audio_ms": {
+              "count": 229,
+              "p50": 1239.4,
+              "p95": 2839.0,
+              "p99": 2950.6,
+              "max": 2969.7
+            },
+            "suggestion_ms": {
+              "count": 2,
+              "p50": 395.3,
+              "p95": 398.5,
+              "p99": 398.5,
+              "max": 398.5
+            },
+            "audio_frames": {
+              "received": 23340.0,
+              "dropped": 16087.0,
+              "sent": 7253.0,
+              "gap": 0.0,
+              "muted": 7140.0
+            },
+            "audio_pump_resets": 7249.0,
+            "audio_skipped_ticks": 12491.0,
+            "audio_send_ms_avg": 1.291,
+            "audio_queue_peak": 3199.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 89.0,
+              "over_50ms_pct": 91.01,
+              "over_100ms_pct": 23.6,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 223.09,
+              "window_max_peak_ms": 261.49
+            },
+            "rss_mb_peak": 183.0,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 256.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.9,
+            "generator_lag_ms": {
+              "p99": 17.3,
+              "max": 21.4
+            }
+          },
+          {
+            "start_s": 510.0,
+            "end_s": 540.0,
+            "pace_pct": 31.0,
+            "markers_sent": 250,
+            "markers_lost": 249,
+            "markers_lost_pct": 99.6,
+            "transcript_ms": {
+              "count": 1,
+              "p50": 4239.9,
+              "p95": 4239.9,
+              "p99": 4239.9,
+              "max": 4239.9
+            },
+            "first_audio_ms": {
+              "count": 208,
+              "p50": 1374.3,
+              "p95": 2753.9,
+              "p99": 2879.8,
+              "max": 2971.1
+            },
+            "suggestion_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "audio_frames": {
+              "received": 23940.0,
+              "dropped": 16542.0,
+              "sent": 7412.0,
+              "gap": 0.0,
+              "muted": 7305.0
+            },
+            "audio_pump_resets": 7411.0,
+            "audio_skipped_ticks": 12818.0,
+            "audio_send_ms_avg": 1.387,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 91.0,
+              "over_50ms_pct": 98.9,
+              "over_100ms_pct": 15.38,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 223.09,
+              "window_max_peak_ms": 261.49
+            },
+            "rss_mb_peak": 183.0,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 253.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 21.4,
+            "generator_lag_ms": {
+              "p99": 15.6,
+              "max": 15.8
+            }
+          },
+          {
+            "start_s": 540.0,
+            "end_s": 570.0,
+            "pace_pct": 30.8,
+            "markers_sent": 250,
+            "markers_lost": 250,
+            "markers_lost_pct": 100.0,
+            "transcript_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "first_audio_ms": {
+              "count": 205,
+              "p50": 1312.2,
+              "p95": 2845.3,
+              "p99": 2976.4,
+              "max": 3007.5
+            },
+            "suggestion_ms": {
+              "count": 1,
+              "p50": 381.2,
+              "p95": 381.2,
+              "p99": 381.2,
+              "max": 381.2
+            },
+            "audio_frames": {
+              "received": 23046.0,
+              "dropped": 15947.0,
+              "sent": 7101.0,
+              "gap": 0.0,
+              "muted": 7000.0
+            },
+            "audio_pump_resets": 7099.0,
+            "audio_skipped_ticks": 12296.0,
+            "audio_send_ms_avg": 1.288,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 87.0,
+              "over_50ms_pct": 100.0,
+              "over_100ms_pct": 26.44,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 195.76,
+              "window_max_peak_ms": 204.62
+            },
+            "rss_mb_peak": 183.0,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 256.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.9,
+            "generator_lag_ms": {
+              "p99": 15.9,
+              "max": 17.9
+            }
+          },
+          {
+            "start_s": 570.0,
+            "end_s": 600.0,
+            "pace_pct": 29.8,
+            "markers_sent": 245,
+            "markers_lost": 245,
+            "markers_lost_pct": 100.0,
+            "transcript_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "first_audio_ms": {
+              "count": 186,
+              "p50": 1368.9,
+              "p95": 2839.5,
+              "p99": 2968.7,
+              "max": 2973.4
+            },
+            "suggestion_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "audio_frames": {
+              "received": 24074.0,
+              "dropped": 16887.0,
+              "sent": 7175.0,
+              "gap": 0.0,
+              "muted": 7085.0
+            },
+            "audio_pump_resets": 7170.0,
+            "audio_skipped_ticks": 13251.0,
+            "audio_send_ms_avg": 1.319,
+            "audio_queue_peak": 3200.0,
+            "audio_queue_max_peak": 128.0,
+            "loop_lag": {
+              "ticks": 91.0,
+              "over_50ms_pct": 100.0,
+              "over_100ms_pct": 16.48,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 205.69,
+              "window_max_peak_ms": 217.04
+            },
+            "rss_mb_peak": 183.0,
+            "threads_peak": 44.0,
+            "asyncio_tasks_peak": 254.0,
+            "provider_active_peak": 25.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.4,
+            "generator_lag_ms": {
+              "p99": 15.7,
+              "max": 15.8
+            }
+          },
+          {
+            "start_s": 600.0,
+            "end_s": 600.5,
+            "pace_pct": null,
+            "markers_sent": 5,
+            "markers_lost": 5,
+            "markers_lost_pct": 100.0,
+            "transcript_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "first_audio_ms": {
+              "count": 4,
+              "p50": 2282.5,
+              "p95": 2642.5,
+              "p99": 2642.5,
+              "max": 2642.5
+            },
+            "suggestion_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "audio_frames": {
+              "received": null,
+              "dropped": null,
+              "sent": null,
+              "gap": null,
+              "muted": null
+            },
+            "audio_pump_resets": null,
+            "audio_skipped_ticks": null,
+            "audio_send_ms_avg": null,
+            "audio_queue_peak": null,
+            "audio_queue_max_peak": null,
+            "loop_lag": {
+              "ticks": null,
+              "over_50ms_pct": null,
+              "over_100ms_pct": null,
+              "over_250ms_pct": null,
+              "window_p99_peak_ms": null,
+              "window_max_peak_ms": null
+            },
+            "rss_mb_peak": null,
+            "threads_peak": null,
+            "asyncio_tasks_peak": null,
+            "provider_active_peak": null,
+            "provider_waiting_peak": null,
+            "cleanup_tasks_peak": null,
+            "standin_lag_ms_peak": null,
+            "generator_lag_ms": {
+              "p99": 24.2,
+              "max": 24.2
+            }
+          }
+        ]
+      },
+      "profile": {
+        "samples": 36245,
+        "busy_share": 0.56,
+        "busy_timeline": [
+          [
+            1797946109.5,
+            0.0
+          ],
+          [
+            1797946110.5,
+            0.0
+          ],
+          [
+            1797946111.5,
+            0.0
+          ],
+          [
+            1797946112.6,
+            0.492
+          ],
+          [
+            1797946113.6,
+            0.661
+          ],
+          [
+            1797946114.6,
+            0.435
+          ],
+          [
+            1797946115.6,
+            0.661
+          ],
+          [
+            1797946116.6,
+            0.694
+          ],
+          [
+            1797946117.6,
+            0.444
+          ],
+          [
+            1797946118.6,
+            0.333
+          ],
+          [
+            1797946119.6,
+            0.349
+          ],
+          [
+            1797946120.6,
+            0.5
+          ],
+          [
+            1797946121.6,
+            0.574
+          ],
+          [
+            1797946122.6,
+            0.557
+          ],
+          [
+            1797946123.6,
+            0.532
+          ],
+          [
+            1797946124.7,
+            0.5
+          ],
+          [
+            1797946125.7,
+            0.532
+          ],
+          [
+            1797946126.7,
+            0.565
+          ],
+          [
+            1797946127.7,
+            0.613
+          ],
+          [
+            1797946128.7,
+            0.403
+          ],
+          [
+            1797946129.7,
+            0.283
+          ],
+          [
+            1797946130.7,
+            0.371
+          ],
+          [
+            1797946131.7,
+            0.387
+          ],
+          [
+            1797946132.7,
+            0.469
+          ],
+          [
+            1797946133.7,
+            0.429
+          ],
+          [
+            1797946134.7,
+            0.306
+          ],
+          [
+            1797946135.7,
+            0.387
+          ],
+          [
+            1797946136.7,
+            0.403
+          ],
+          [
+            1797946137.7,
+            0.323
+          ],
+          [
+            1797946138.7,
+            0.5
+          ],
+          [
+            1797946139.7,
+            0.403
+          ],
+          [
+            1797946140.7,
+            0.306
+          ],
+          [
+            1797946141.7,
+            0.355
+          ],
+          [
+            1797946142.7,
+            0.339
+          ],
+          [
+            1797946143.8,
+            0.349
+          ],
+          [
+            1797946144.8,
+            0.371
+          ],
+          [
+            1797946145.8,
+            0.413
+          ],
+          [
+            1797946146.8,
+            0.387
+          ],
+          [
+            1797946147.8,
+            0.387
+          ],
+          [
+            1797946148.8,
+            0.387
+          ],
+          [
+            1797946149.8,
+            0.328
+          ],
+          [
+            1797946150.8,
+            0.383
+          ],
+          [
+            1797946151.8,
+            0.295
+          ],
+          [
+            1797946152.8,
+            0.311
+          ],
+          [
+            1797946153.8,
+            0.467
+          ],
+          [
+            1797946154.8,
+            0.339
+          ],
+          [
+            1797946155.8,
+            0.323
+          ],
+          [
+            1797946156.8,
+            0.459
+          ],
+          [
+            1797946157.8,
+            0.29
+          ],
+          [
+            1797946158.8,
+            0.333
+          ],
+          [
+            1797946159.8,
+            0.381
+          ],
+          [
+            1797946160.8,
+            0.469
+          ],
+          [
+            1797946161.9,
+            0.338
+          ],
+          [
+            1797946162.9,
+            0.444
+          ],
+          [
+            1797946163.9,
+            0.438
+          ],
+          [
+            1797946164.9,
+            0.484
+          ],
+          [
+            1797946165.9,
+            0.453
+          ],
+          [
+            1797946166.9,
+            0.317
+          ],
+          [
+            1797946167.9,
+            0.339
+          ],
+          [
+            1797946168.9,
+            0.523
+          ],
+          [
+            1797946169.9,
+            0.359
+          ],
+          [
+            1797946170.9,
+            0.381
+          ],
+          [
+            1797946171.9,
+            0.594
+          ],
+          [
+            1797946173.0,
+            0.373
+          ],
+          [
+            1797946174.0,
+            0.365
+          ],
+          [
+            1797946175.0,
+            0.667
+          ],
+          [
+            1797946176.0,
+            0.317
+          ],
+          [
+            1797946177.0,
+            0.339
+          ],
+          [
+            1797946178.0,
+            0.492
+          ],
+          [
+            1797946179.0,
+            0.349
+          ],
+          [
+            1797946180.0,
+            0.371
+          ],
+          [
+            1797946181.0,
+            0.387
+          ],
+          [
+            1797946182.0,
+            0.234
+          ],
+          [
+            1797946183.0,
+            0.23
+          ],
+          [
+            1797946184.1,
+            0.609
+          ],
+          [
+            1797946185.1,
+            0.227
+          ],
+          [
+            1797946186.1,
+            0.362
+          ],
+          [
+            1797946187.1,
+            0.705
+          ],
+          [
+            1797946188.1,
+            0.246
+          ],
+          [
+            1797946189.1,
+            0.262
+          ],
+          [
+            1797946190.1,
+            0.524
+          ],
+          [
+            1797946191.1,
+            0.154
+          ],
+          [
+            1797946192.1,
+            0.344
+          ],
+          [
+            1797946193.1,
+            0.603
+          ],
+          [
+            1797946194.1,
+            0.344
+          ],
+          [
+            1797946195.1,
+            0.274
+          ],
+          [
+            1797946196.2,
+            0.683
+          ],
+          [
+            1797946197.2,
+            0.367
+          ],
+          [
+            1797946198.2,
+            0.371
+          ],
+          [
+            1797946199.2,
+            0.629
+          ],
+          [
+            1797946200.2,
+            0.246
+          ],
+          [
+            1797946201.2,
+            0.262
+          ],
+          [
+            1797946202.2,
+            0.7
+          ],
+          [
+            1797946203.2,
+            0.41
+          ],
+          [
+            1797946204.2,
+            0.355
+          ],
+          [
+            1797946205.2,
+            0.508
+          ],
+          [
+            1797946206.2,
+            0.246
+          ],
+          [
+            1797946207.2,
+            0.279
+          ],
+          [
+            1797946208.2,
+            0.552
+          ],
+          [
+            1797946209.2,
+            0.397
+          ],
+          [
+            1797946210.3,
+            0.422
+          ],
+          [
+            1797946211.3,
+            0.597
+          ],
+          [
+            1797946212.3,
+            0.371
+          ],
+          [
+            1797946213.3,
+            0.381
+          ],
+          [
+            1797946214.3,
+            0.667
+          ],
+          [
+            1797946215.3,
+            0.344
+          ],
+          [
+            1797946216.3,
+            0.349
+          ],
+          [
+            1797946217.3,
+            0.641
+          ],
+          [
+            1797946218.3,
+            0.355
+          ],
+          [
+            1797946219.3,
+            0.371
+          ],
+          [
+            1797946220.3,
+            0.603
+          ],
+          [
+            1797946221.3,
+            0.5
+          ],
+          [
+            1797946222.3,
+            0.406
+          ],
+          [
+            1797946223.3,
+            0.629
+          ],
+          [
+            1797946224.3,
+            0.286
+          ],
+          [
+            1797946225.3,
+            0.328
+          ],
+          [
+            1797946226.3,
+            0.617
+          ],
+          [
+            1797946227.4,
+            0.344
+          ],
+          [
+            1797946228.4,
+            0.344
+          ],
+          [
+            1797946229.4,
+            0.596
+          ],
+          [
+            1797946230.4,
+            0.375
+          ],
+          [
+            1797946231.4,
+            0.333
+          ],
+          [
+            1797946232.4,
+            0.594
+          ],
+          [
+            1797946233.4,
+            0.413
+          ],
+          [
+            1797946234.5,
+            0.371
+          ],
+          [
+            1797946235.5,
+            0.688
+          ],
+          [
+            1797946236.5,
+            0.377
+          ],
+          [
+            1797946237.5,
+            0.323
+          ],
+          [
+            1797946238.5,
+            0.705
+          ],
+          [
+            1797946239.5,
+            0.258
+          ],
+          [
+            1797946240.5,
+            0.286
+          ],
+          [
+            1797946241.5,
+            0.694
+          ],
+          [
+            1797946242.5,
+            0.413
+          ],
+          [
+            1797946243.5,
+            0.23
+          ],
+          [
+            1797946244.5,
+            0.714
+          ],
+          [
+            1797946245.5,
+            0.361
+          ],
+          [
+            1797946246.6,
+            0.317
+          ],
+          [
+            1797946247.6,
+            0.712
+          ],
+          [
+            1797946248.6,
+            0.438
+          ],
+          [
+            1797946249.6,
+            0.403
+          ],
+          [
+            1797946250.6,
+            0.71
+          ],
+          [
+            1797946251.6,
+            0.344
+          ],
+          [
+            1797946252.6,
+            0.397
+          ],
+          [
+            1797946253.6,
+            0.633
+          ],
+          [
+            1797946254.6,
+            0.361
+          ],
+          [
+            1797946255.6,
+            0.339
+          ],
+          [
+            1797946256.7,
+            0.806
+          ],
+          [
+            1797946257.7,
+            0.377
+          ],
+          [
+            1797946258.7,
+            0.381
+          ],
+          [
+            1797946259.7,
+            0.729
+          ],
+          [
+            1797946260.7,
+            0.371
+          ],
+          [
+            1797946261.7,
+            0.355
+          ],
+          [
+            1797946262.7,
+            0.841
+          ],
+          [
+            1797946263.7,
+            0.274
+          ],
+          [
+            1797946264.7,
+            0.406
+          ],
+          [
+            1797946265.7,
+            0.79
+          ],
+          [
+            1797946266.7,
+            0.375
+          ],
+          [
+            1797946267.7,
+            0.306
+          ],
+          [
+            1797946268.8,
+            0.698
+          ],
+          [
+            1797946269.8,
+            0.359
+          ],
+          [
+            1797946270.8,
+            0.438
+          ],
+          [
+            1797946271.8,
+            0.641
+          ],
+          [
+            1797946272.8,
+            0.444
+          ],
+          [
+            1797946273.8,
+            0.431
+          ],
+          [
+            1797946274.8,
+            0.729
+          ],
+          [
+            1797946275.8,
+            0.438
+          ],
+          [
+            1797946276.8,
+            0.387
+          ],
+          [
+            1797946277.8,
+            0.763
+          ],
+          [
+            1797946278.8,
+            0.286
+          ],
+          [
+            1797946279.8,
+            0.323
+          ],
+          [
+            1797946280.8,
+            0.746
+          ],
+          [
+            1797946281.8,
+            0.406
+          ],
+          [
+            1797946282.8,
+            0.338
+          ],
+          [
+            1797946283.8,
+            0.702
+          ],
+          [
+            1797946284.8,
+            0.338
+          ],
+          [
+            1797946285.9,
+            0.4
+          ],
+          [
+            1797946286.9,
+            0.726
+          ],
+          [
+            1797946287.9,
+            0.397
+          ],
+          [
+            1797946288.9,
+            0.426
+          ],
+          [
+            1797946289.9,
+            0.81
+          ],
+          [
+            1797946290.9,
+            0.419
+          ],
+          [
+            1797946291.9,
+            0.375
+          ],
+          [
+            1797946292.9,
+            0.641
+          ],
+          [
+            1797946293.9,
+            0.349
+          ],
+          [
+            1797946294.9,
+            0.344
+          ],
+          [
+            1797946295.9,
+            0.717
+          ],
+          [
+            1797946296.9,
+            0.429
+          ],
+          [
+            1797946297.9,
+            0.361
+          ],
+          [
+            1797946298.9,
+            0.742
+          ],
+          [
+            1797946299.9,
+            0.453
+          ],
+          [
+            1797946301.0,
+            0.477
+          ],
+          [
+            1797946302.0,
+            0.769
+          ],
+          [
+            1797946303.0,
+            0.422
+          ],
+          [
+            1797946304.0,
+            0.365
+          ],
+          [
+            1797946305.0,
+            0.78
+          ],
+          [
+            1797946306.0,
+            0.413
+          ],
+          [
+            1797946307.0,
+            0.453
+          ],
+          [
+            1797946308.0,
+            0.774
+          ],
+          [
+            1797946309.0,
+            0.258
+          ],
+          [
+            1797946310.0,
+            0.359
+          ],
+          [
+            1797946311.0,
+            0.672
+          ],
+          [
+            1797946312.0,
+            0.371
+          ],
+          [
+            1797946313.0,
+            0.397
+          ],
+          [
+            1797946314.1,
+            0.655
+          ],
+          [
+            1797946315.1,
+            0.413
+          ],
+          [
+            1797946316.1,
+            0.323
+          ],
+          [
+            1797946317.1,
+            0.763
+          ],
+          [
+            1797946318.1,
+            0.413
+          ],
+          [
+            1797946319.1,
+            0.516
+          ],
+          [
+            1797946320.1,
+            0.672
+          ],
+          [
+            1797946321.1,
+            0.231
+          ],
+          [
+            1797946322.1,
+            0.41
+          ],
+          [
+            1797946323.1,
+            0.641
+          ],
+          [
+            1797946324.1,
+            0.387
+          ],
+          [
+            1797946325.1,
+            0.375
+          ],
+          [
+            1797946326.1,
+            0.677
+          ],
+          [
+            1797946327.1,
+            0.349
+          ],
+          [
+            1797946328.2,
+            0.4
+          ],
+          [
+            1797946329.2,
+            0.707
+          ],
+          [
+            1797946330.2,
+            0.359
+          ],
+          [
+            1797946331.2,
+            0.429
+          ],
+          [
+            1797946332.2,
+            0.726
+          ],
+          [
+            1797946333.2,
+            0.397
+          ],
+          [
+            1797946334.2,
+            0.431
+          ],
+          [
+            1797946335.2,
+            0.794
+          ],
+          [
+            1797946336.2,
+            0.344
+          ],
+          [
+            1797946337.2,
+            0.492
+          ],
+          [
+            1797946338.3,
+            0.678
+          ],
+          [
+            1797946339.3,
+            0.4
+          ],
+          [
+            1797946340.3,
+            0.469
+          ],
+          [
+            1797946341.3,
+            0.738
+          ],
+          [
+            1797946342.3,
+            0.361
+          ],
+          [
+            1797946343.3,
+            0.567
+          ],
+          [
+            1797946344.3,
+            0.746
+          ],
+          [
+            1797946345.3,
+            0.242
+          ],
+          [
+            1797946346.3,
+            0.475
+          ],
+          [
+            1797946347.3,
+            0.705
+          ],
+          [
+            1797946348.3,
+            0.4
+          ],
+          [
+            1797946349.3,
+            0.393
+          ],
+          [
+            1797946350.3,
+            0.825
+          ],
+          [
+            1797946351.3,
+            0.452
+          ],
+          [
+            1797946352.3,
+            0.542
+          ],
+          [
+            1797946353.3,
+            0.623
+          ],
+          [
+            1797946354.3,
+            0.406
+          ],
+          [
+            1797946355.4,
+            0.576
+          ],
+          [
+            1797946356.4,
+            0.644
+          ],
+          [
+            1797946357.4,
+            0.467
+          ],
+          [
+            1797946358.4,
+            0.508
+          ],
+          [
+            1797946359.4,
+            0.75
+          ],
+          [
+            1797946360.4,
+            0.311
+          ],
+          [
+            1797946361.4,
+            0.525
+          ],
+          [
+            1797946362.4,
+            0.803
+          ],
+          [
+            1797946363.4,
+            0.613
+          ],
+          [
+            1797946364.4,
+            0.552
+          ],
+          [
+            1797946365.4,
+            0.644
+          ],
+          [
+            1797946366.4,
+            0.492
+          ],
+          [
+            1797946367.4,
+            0.587
+          ],
+          [
+            1797946368.4,
+            0.667
+          ],
+          [
+            1797946369.5,
+            0.467
+          ],
+          [
+            1797946370.5,
+            0.552
+          ],
+          [
+            1797946371.5,
+            0.7
+          ],
+          [
+            1797946372.5,
+            0.306
+          ],
+          [
+            1797946373.5,
+            0.525
+          ],
+          [
+            1797946374.5,
+            0.65
+          ],
+          [
+            1797946375.5,
+            0.435
+          ],
+          [
+            1797946376.6,
+            0.516
+          ],
+          [
+            1797946377.6,
+            0.717
+          ],
+          [
+            1797946378.6,
+            0.541
+          ],
+          [
+            1797946379.6,
+            0.548
+          ],
+          [
+            1797946380.6,
+            0.633
+          ],
+          [
+            1797946381.6,
+            0.359
+          ],
+          [
+            1797946382.6,
+            0.55
+          ],
+          [
+            1797946383.6,
+            0.667
+          ],
+          [
+            1797946384.6,
+            0.429
+          ],
+          [
+            1797946385.6,
+            0.585
+          ],
+          [
+            1797946386.7,
+            0.677
+          ],
+          [
+            1797946387.7,
+            0.476
+          ],
+          [
+            1797946388.7,
+            0.559
+          ],
+          [
+            1797946389.7,
+            0.627
+          ],
+          [
+            1797946390.7,
+            0.349
+          ],
+          [
+            1797946391.7,
+            0.562
+          ],
+          [
+            1797946392.7,
+            0.683
+          ],
+          [
+            1797946393.7,
+            0.433
+          ],
+          [
+            1797946394.7,
+            0.603
+          ],
+          [
+            1797946395.7,
+            0.688
+          ],
+          [
+            1797946396.7,
+            0.444
+          ],
+          [
+            1797946397.7,
+            0.609
+          ],
+          [
+            1797946398.7,
+            0.679
+          ],
+          [
+            1797946399.7,
+            0.475
+          ],
+          [
+            1797946400.8,
+            0.662
+          ],
+          [
+            1797946401.8,
+            0.712
+          ],
+          [
+            1797946402.8,
+            0.531
+          ],
+          [
+            1797946403.8,
+            0.533
+          ],
+          [
+            1797946404.8,
+            0.737
+          ],
+          [
+            1797946405.8,
+            0.344
+          ],
+          [
+            1797946406.8,
+            0.641
+          ],
+          [
+            1797946407.8,
+            0.651
+          ],
+          [
+            1797946408.8,
+            0.377
+          ],
+          [
+            1797946409.8,
+            0.629
+          ],
+          [
+            1797946410.9,
+            0.635
+          ],
+          [
+            1797946411.9,
+            0.46
+          ],
+          [
+            1797946412.9,
+            0.667
+          ],
+          [
+            1797946413.9,
+            0.644
+          ],
+          [
+            1797946414.9,
+            0.483
+          ],
+          [
+            1797946415.9,
+            0.632
+          ],
+          [
+            1797946416.9,
+            0.621
+          ],
+          [
+            1797946417.9,
+            0.377
+          ],
+          [
+            1797946418.9,
+            0.667
+          ],
+          [
+            1797946419.9,
+            0.643
+          ],
+          [
+            1797946420.9,
+            0.25
+          ],
+          [
+            1797946421.9,
+            0.559
+          ],
+          [
+            1797946422.9,
+            0.655
+          ],
+          [
+            1797946423.9,
+            0.356
+          ],
+          [
+            1797946424.9,
+            0.727
+          ],
+          [
+            1797946425.9,
+            0.71
+          ],
+          [
+            1797946426.9,
+            0.387
+          ],
+          [
+            1797946428.0,
+            0.619
+          ],
+          [
+            1797946429.0,
+            0.717
+          ],
+          [
+            1797946430.0,
+            0.468
+          ],
+          [
+            1797946431.0,
+            0.694
+          ],
+          [
+            1797946432.0,
+            0.714
+          ],
+          [
+            1797946433.0,
+            0.439
+          ],
+          [
+            1797946434.0,
+            0.742
+          ],
+          [
+            1797946435.0,
+            0.679
+          ],
+          [
+            1797946436.0,
+            0.467
+          ],
+          [
+            1797946437.1,
+            0.677
+          ],
+          [
+            1797946438.1,
+            0.636
+          ],
+          [
+            1797946439.1,
+            0.452
+          ],
+          [
+            1797946440.1,
+            0.672
+          ],
+          [
+            1797946441.1,
+            0.65
+          ],
+          [
+            1797946442.1,
+            0.443
+          ],
+          [
+            1797946443.1,
+            0.73
+          ],
+          [
+            1797946444.1,
+            0.69
+          ],
+          [
+            1797946445.1,
+            0.444
+          ],
+          [
+            1797946446.1,
+            0.645
+          ],
+          [
+            1797946447.1,
+            0.692
+          ],
+          [
+            1797946448.1,
+            0.433
+          ],
+          [
+            1797946449.1,
+            0.661
+          ],
+          [
+            1797946450.1,
+            0.639
+          ],
+          [
+            1797946451.2,
+            0.476
+          ],
+          [
+            1797946452.2,
+            0.767
+          ],
+          [
+            1797946453.2,
+            0.638
+          ],
+          [
+            1797946454.2,
+            0.426
+          ],
+          [
+            1797946455.2,
+            0.719
+          ],
+          [
+            1797946456.2,
+            0.686
+          ],
+          [
+            1797946457.2,
+            0.41
+          ],
+          [
+            1797946458.2,
+            0.677
+          ],
+          [
+            1797946459.2,
+            0.661
+          ],
+          [
+            1797946460.2,
+            0.468
+          ],
+          [
+            1797946461.3,
+            0.679
+          ],
+          [
+            1797946462.3,
+            0.688
+          ],
+          [
+            1797946463.3,
+            0.365
+          ],
+          [
+            1797946464.3,
+            0.726
+          ],
+          [
+            1797946465.3,
+            0.648
+          ],
+          [
+            1797946466.3,
+            0.458
+          ],
+          [
+            1797946467.3,
+            0.839
+          ],
+          [
+            1797946468.3,
+            0.707
+          ],
+          [
+            1797946469.3,
+            0.418
+          ],
+          [
+            1797946470.3,
+            0.73
+          ],
+          [
+            1797946471.3,
+            0.645
+          ],
+          [
+            1797946472.4,
+            0.344
+          ],
+          [
+            1797946473.4,
+            0.677
+          ],
+          [
+            1797946474.4,
+            0.667
+          ],
+          [
+            1797946475.4,
+            0.46
+          ],
+          [
+            1797946476.4,
+            0.656
+          ],
+          [
+            1797946477.4,
+            0.696
+          ],
+          [
+            1797946478.4,
+            0.548
+          ],
+          [
+            1797946479.4,
+            0.758
+          ],
+          [
+            1797946480.5,
+            0.705
+          ],
+          [
+            1797946481.5,
+            0.383
+          ],
+          [
+            1797946482.5,
+            0.81
+          ],
+          [
+            1797946483.5,
+            0.677
+          ],
+          [
+            1797946484.5,
+            0.41
+          ],
+          [
+            1797946485.5,
+            0.768
+          ],
+          [
+            1797946486.5,
+            0.717
+          ],
+          [
+            1797946487.5,
+            0.492
+          ],
+          [
+            1797946488.5,
+            0.7
+          ],
+          [
+            1797946489.6,
+            0.712
+          ],
+          [
+            1797946490.6,
+            0.567
+          ],
+          [
+            1797946491.6,
+            0.746
+          ],
+          [
+            1797946492.6,
+            0.704
+          ],
+          [
+            1797946493.6,
+            0.508
+          ],
+          [
+            1797946494.6,
+            0.583
+          ],
+          [
+            1797946495.6,
+            0.705
+          ],
+          [
+            1797946496.6,
+            0.468
+          ],
+          [
+            1797946497.6,
+            0.797
+          ],
+          [
+            1797946498.6,
+            0.77
+          ],
+          [
+            1797946499.6,
+            0.533
+          ],
+          [
+            1797946500.7,
+            0.672
+          ],
+          [
+            1797946501.7,
+            0.719
+          ],
+          [
+            1797946502.7,
+            0.656
+          ],
+          [
+            1797946503.7,
+            0.763
+          ],
+          [
+            1797946504.7,
+            0.698
+          ],
+          [
+            1797946505.7,
+            0.695
+          ],
+          [
+            1797946506.7,
+            0.778
+          ],
+          [
+            1797946507.7,
+            0.618
+          ],
+          [
+            1797946508.7,
+            0.678
+          ],
+          [
+            1797946509.7,
+            0.729
+          ],
+          [
+            1797946510.7,
+            0.692
+          ],
+          [
+            1797946511.7,
+            0.81
+          ],
+          [
+            1797946512.7,
+            0.783
+          ],
+          [
+            1797946513.7,
+            0.764
+          ],
+          [
+            1797946514.7,
+            0.61
+          ],
+          [
+            1797946515.7,
+            0.672
+          ],
+          [
+            1797946516.7,
+            0.655
+          ],
+          [
+            1797946517.8,
+            0.683
+          ],
+          [
+            1797946518.8,
+            0.717
+          ],
+          [
+            1797946519.8,
+            0.714
+          ],
+          [
+            1797946520.8,
+            0.603
+          ],
+          [
+            1797946521.8,
+            0.811
+          ],
+          [
+            1797946522.8,
+            0.509
+          ],
+          [
+            1797946523.8,
+            0.426
+          ],
+          [
+            1797946524.8,
+            0.786
+          ],
+          [
+            1797946525.8,
+            0.542
+          ],
+          [
+            1797946526.8,
+            0.532
+          ],
+          [
+            1797946527.9,
+            0.774
+          ],
+          [
+            1797946528.9,
+            0.729
+          ],
+          [
+            1797946529.9,
+            0.469
+          ],
+          [
+            1797946530.9,
+            0.742
+          ],
+          [
+            1797946531.9,
+            0.655
+          ],
+          [
+            1797946532.9,
+            0.667
+          ],
+          [
+            1797946533.9,
+            0.767
+          ],
+          [
+            1797946534.9,
+            0.642
+          ],
+          [
+            1797946535.9,
+            0.712
+          ],
+          [
+            1797946536.9,
+            0.694
+          ],
+          [
+            1797946538.0,
+            0.638
+          ],
+          [
+            1797946539.0,
+            0.688
+          ],
+          [
+            1797946540.0,
+            0.698
+          ],
+          [
+            1797946541.1,
+            0.61
+          ],
+          [
+            1797946542.1,
+            0.534
+          ],
+          [
+            1797946543.1,
+            0.689
+          ],
+          [
+            1797946544.1,
+            0.672
+          ],
+          [
+            1797946545.1,
+            0.61
+          ],
+          [
+            1797946546.1,
+            0.709
+          ],
+          [
+            1797946547.1,
+            0.618
+          ],
+          [
+            1797946548.1,
+            0.726
+          ],
+          [
+            1797946549.1,
+            0.789
+          ],
+          [
+            1797946550.1,
+            0.683
+          ],
+          [
+            1797946551.1,
+            0.516
+          ],
+          [
+            1797946552.1,
+            0.679
+          ],
+          [
+            1797946553.2,
+            0.655
+          ],
+          [
+            1797946554.2,
+            0.707
+          ],
+          [
+            1797946555.2,
+            0.691
+          ],
+          [
+            1797946556.2,
+            0.712
+          ],
+          [
+            1797946557.2,
+            0.772
+          ],
+          [
+            1797946558.2,
+            0.642
+          ],
+          [
+            1797946559.2,
+            0.719
+          ],
+          [
+            1797946560.2,
+            0.705
+          ],
+          [
+            1797946561.3,
+            0.661
+          ],
+          [
+            1797946562.3,
+            0.689
+          ],
+          [
+            1797946563.3,
+            0.746
+          ],
+          [
+            1797946564.3,
+            0.764
+          ],
+          [
+            1797946565.3,
+            0.623
+          ],
+          [
+            1797946566.3,
+            0.82
+          ],
+          [
+            1797946567.3,
+            0.673
+          ],
+          [
+            1797946568.3,
+            0.65
+          ],
+          [
+            1797946569.3,
+            0.684
+          ],
+          [
+            1797946570.3,
+            0.741
+          ],
+          [
+            1797946571.3,
+            0.629
+          ],
+          [
+            1797946572.3,
+            0.6
+          ],
+          [
+            1797946573.3,
+            0.638
+          ],
+          [
+            1797946574.4,
+            0.638
+          ],
+          [
+            1797946575.4,
+            0.661
+          ],
+          [
+            1797946576.4,
+            0.672
+          ],
+          [
+            1797946577.4,
+            0.725
+          ],
+          [
+            1797946578.4,
+            0.741
+          ],
+          [
+            1797946579.4,
+            0.73
+          ],
+          [
+            1797946580.4,
+            0.593
+          ],
+          [
+            1797946581.4,
+            0.724
+          ],
+          [
+            1797946582.4,
+            0.712
+          ],
+          [
+            1797946583.4,
+            0.741
+          ],
+          [
+            1797946584.4,
+            0.814
+          ],
+          [
+            1797946585.5,
+            0.726
+          ],
+          [
+            1797946586.5,
+            0.724
+          ],
+          [
+            1797946587.5,
+            0.673
+          ],
+          [
+            1797946588.5,
+            0.648
+          ],
+          [
+            1797946589.5,
+            0.627
+          ],
+          [
+            1797946590.5,
+            0.684
+          ],
+          [
+            1797946591.5,
+            0.727
+          ],
+          [
+            1797946592.5,
+            0.684
+          ],
+          [
+            1797946593.5,
+            0.667
+          ],
+          [
+            1797946594.6,
+            0.673
+          ],
+          [
+            1797946595.6,
+            0.724
+          ],
+          [
+            1797946596.6,
+            0.704
+          ],
+          [
+            1797946597.6,
+            0.661
+          ],
+          [
+            1797946598.6,
+            0.576
+          ],
+          [
+            1797946599.6,
+            0.69
+          ],
+          [
+            1797946600.6,
+            0.7
+          ],
+          [
+            1797946601.6,
+            0.667
+          ],
+          [
+            1797946602.6,
+            0.724
+          ],
+          [
+            1797946603.6,
+            0.746
+          ],
+          [
+            1797946604.6,
+            0.691
+          ],
+          [
+            1797946605.6,
+            0.719
+          ],
+          [
+            1797946606.6,
+            0.655
+          ],
+          [
+            1797946607.6,
+            0.617
+          ],
+          [
+            1797946608.7,
+            0.704
+          ],
+          [
+            1797946609.7,
+            0.696
+          ],
+          [
+            1797946610.7,
+            0.727
+          ],
+          [
+            1797946611.7,
+            0.786
+          ],
+          [
+            1797946612.7,
+            0.78
+          ],
+          [
+            1797946613.7,
+            0.696
+          ],
+          [
+            1797946614.7,
+            0.772
+          ],
+          [
+            1797946615.7,
+            0.776
+          ],
+          [
+            1797946616.7,
+            0.855
+          ],
+          [
+            1797946617.7,
+            0.783
+          ],
+          [
+            1797946618.8,
+            0.776
+          ],
+          [
+            1797946619.8,
+            0.741
+          ],
+          [
+            1797946620.8,
+            0.614
+          ],
+          [
+            1797946621.8,
+            0.69
+          ],
+          [
+            1797946622.8,
+            0.688
+          ],
+          [
+            1797946623.8,
+            0.724
+          ],
+          [
+            1797946624.9,
+            0.7
+          ],
+          [
+            1797946625.9,
+            0.733
+          ],
+          [
+            1797946626.9,
+            0.679
+          ],
+          [
+            1797946627.9,
+            0.712
+          ],
+          [
+            1797946628.9,
+            0.667
+          ],
+          [
+            1797946629.9,
+            0.685
+          ],
+          [
+            1797946630.9,
+            0.618
+          ],
+          [
+            1797946631.9,
+            0.702
+          ],
+          [
+            1797946632.9,
+            0.691
+          ],
+          [
+            1797946633.9,
+            0.656
+          ],
+          [
+            1797946634.9,
+            0.695
+          ],
+          [
+            1797946636.0,
+            0.7
+          ],
+          [
+            1797946637.0,
+            0.685
+          ],
+          [
+            1797946638.0,
+            0.593
+          ],
+          [
+            1797946639.0,
+            0.672
+          ],
+          [
+            1797946640.0,
+            0.667
+          ],
+          [
+            1797946641.0,
+            0.678
+          ],
+          [
+            1797946642.0,
+            0.603
+          ],
+          [
+            1797946643.0,
+            0.69
+          ],
+          [
+            1797946644.0,
+            0.654
+          ],
+          [
+            1797946645.1,
+            0.617
+          ],
+          [
+            1797946646.1,
+            0.655
+          ],
+          [
+            1797946647.1,
+            0.604
+          ],
+          [
+            1797946648.1,
+            0.661
+          ],
+          [
+            1797946649.1,
+            0.59
+          ],
+          [
+            1797946650.1,
+            0.702
+          ],
+          [
+            1797946651.1,
+            0.712
+          ],
+          [
+            1797946652.1,
+            0.69
+          ],
+          [
+            1797946653.2,
+            0.679
+          ],
+          [
+            1797946654.2,
+            0.667
+          ],
+          [
+            1797946655.2,
+            0.677
+          ],
+          [
+            1797946656.2,
+            0.667
+          ],
+          [
+            1797946657.2,
+            0.615
+          ],
+          [
+            1797946658.2,
+            0.729
+          ],
+          [
+            1797946659.2,
+            0.689
+          ],
+          [
+            1797946660.2,
+            0.661
+          ],
+          [
+            1797946661.2,
+            0.679
+          ],
+          [
+            1797946662.2,
+            0.776
+          ],
+          [
+            1797946663.2,
+            0.621
+          ],
+          [
+            1797946664.2,
+            0.66
+          ],
+          [
+            1797946665.2,
+            0.746
+          ],
+          [
+            1797946666.2,
+            0.672
+          ],
+          [
+            1797946667.3,
+            0.759
+          ],
+          [
+            1797946668.4,
+            0.633
+          ],
+          [
+            1797946669.4,
+            0.627
+          ],
+          [
+            1797946670.4,
+            0.691
+          ],
+          [
+            1797946671.4,
+            0.667
+          ],
+          [
+            1797946672.4,
+            0.632
+          ],
+          [
+            1797946673.4,
+            0.65
+          ],
+          [
+            1797946674.4,
+            0.63
+          ],
+          [
+            1797946675.4,
+            0.695
+          ],
+          [
+            1797946676.4,
+            0.69
+          ],
+          [
+            1797946677.4,
+            0.627
+          ],
+          [
+            1797946678.4,
+            0.679
+          ],
+          [
+            1797946679.5,
+            0.644
+          ],
+          [
+            1797946680.5,
+            0.679
+          ],
+          [
+            1797946681.5,
+            0.63
+          ],
+          [
+            1797946682.5,
+            0.672
+          ],
+          [
+            1797946683.5,
+            0.655
+          ],
+          [
+            1797946684.5,
+            0.673
+          ],
+          [
+            1797946685.5,
+            0.769
+          ],
+          [
+            1797946686.5,
+            0.807
+          ],
+          [
+            1797946687.5,
+            0.655
+          ],
+          [
+            1797946688.6,
+            0.698
+          ],
+          [
+            1797946689.6,
+            0.696
+          ],
+          [
+            1797946690.6,
+            0.733
+          ],
+          [
+            1797946691.6,
+            0.702
+          ],
+          [
+            1797946692.6,
+            0.68
+          ],
+          [
+            1797946693.6,
+            0.719
+          ],
+          [
+            1797946694.6,
+            0.667
+          ],
+          [
+            1797946695.6,
+            0.627
+          ],
+          [
+            1797946696.6,
+            0.685
+          ],
+          [
+            1797946697.7,
+            0.69
+          ],
+          [
+            1797946698.7,
+            0.65
+          ],
+          [
+            1797946699.7,
+            0.686
+          ],
+          [
+            1797946700.7,
+            0.667
+          ],
+          [
+            1797946701.7,
+            0.707
+          ],
+          [
+            1797946702.7,
+            0.639
+          ],
+          [
+            1797946703.7,
+            0.725
+          ],
+          [
+            1797946704.7,
+            0.655
+          ],
+          [
+            1797946705.7,
+            0.7
+          ],
+          [
+            1797946706.7,
+            0.647
+          ],
+          [
+            1797946707.7,
+            0.678
+          ],
+          [
+            1797946708.7,
+            0.702
+          ],
+          [
+            1797946709.7,
+            0.7
+          ],
+          [
+            1797946710.7,
+            0.635
+          ],
+          [
+            1797946711.7,
+            0.603
+          ],
+          [
+            1797946712.7,
+            0.69
+          ],
+          [
+            1797946713.8,
+            0.311
+          ],
+          [
+            1797946714.8,
+            0.103
+          ],
+          [
+            1797946715.8,
+            0.033
+          ],
+          [
+            1797946716.8,
+            0.016
+          ]
+        ],
+        "top_own": [
+          [
+            "permessage_deflate.py:encode",
+            33.1
+          ],
+          [
+            "windows_events.py:send",
+            26.7
+          ],
+          [
+            "windows_events.py:finish_socket_func",
+            20.1
+          ],
+          [
+            "windows_events.py:recv_into",
+            17.8
+          ],
+          [
+            "windows_events.py:recv",
+            0.9
+          ],
+          [
+            "__init__.py:_load_library",
+            0.4
+          ],
+          [
+            "tts.py:stream_pcm",
+            0.3
+          ],
+          [
+            "__init__.py:__getitem__",
+            0.1
+          ],
+          [
+            "windows_events.py:_cancel_overlapped",
+            0.1
+          ],
+          [
+            "proactor_events.py:_call_connection_lost",
+            0.1
+          ],
+          [
+            "socket.py:_real_close",
+            0.1
+          ],
+          [
+            "windows_events.py:accept",
+            0.1
+          ],
+          [
+            "windows_events.py:_get_accept_socket",
+            0.1
+          ],
+          [
+            "socket.py:__init__",
+            0.0
+          ],
+          [
+            "windows_events.py:finish_accept",
+            0.0
+          ],
+          [
+            "proactor_events.py:_set_socket_extra",
+            0.0
+          ],
+          [
+            "runtime.py:_windows_working_set",
+            0.0
+          ],
+          [
+            "ratelimit.py:take",
+            0.0
+          ],
+          [
+            "base_events.py:get_debug",
+            0.0
+          ],
+          [
+            "serve.py:<genexpr>",
+            0.0
+          ]
+        ],
+        "top_inclusive": [
+          [
+            "base_events.py:_run_once",
+            100.0
+          ],
+          [
+            "base_events.py:run_forever",
+            100.0
+          ],
+          [
+            "web.py:run_app",
+            100.0
+          ],
+          [
+            "base_events.py:run_until_complete",
+            100.0
+          ],
+          [
+            "<frozen runpy>:_run_code",
+            100.0
+          ],
+          [
+            "serve.py:<module>",
+            100.0
+          ],
+          [
+            "serve.py:main",
+            100.0
+          ],
+          [
+            "<frozen runpy>:_run_module_as_main",
+            100.0
+          ],
+          [
+            "events.py:_run",
+            96.7
+          ],
+          [
+            "connection.py:send",
+            61.8
+          ],
+          [
+            "stt.py:_send",
+            61.8
+          ],
+          [
+            "stt.py:_pump",
+            61.8
+          ],
+          [
+            "proactor_events.py:_loop_writing",
+            35.4
+          ],
+          [
+            "windows_events.py:send",
+            35.4
+          ],
+          [
+            "proactor_events.py:write",
+            33.3
+          ],
+          [
+            "protocol.py:send_binary",
+            33.1
+          ],
+          [
+            "protocol.py:send_frame",
+            33.1
+          ],
+          [
+            "frames.py:serialize",
+            33.1
+          ],
+          [
+            "permessage_deflate.py:encode",
+            33.1
+          ],
+          [
+            "connection.py:send_data",
+            29.0
+          ],
+          [
+            "contextlib.py:__aexit__",
+            28.9
+          ],
+          [
+            "connection.py:send_context",
+            28.9
+          ],
+          [
+            "proactor_events.py:_loop_reading",
+            25.7
+          ],
+          [
+            "windows_events.py:recv_into",
+            25.7
+          ],
+          [
+            "windows_events.py:finish_socket_func",
+            20.1
+          ],
+          [
+            "windows_events.py:_register",
+            16.8
+          ],
+          [
+            "call.py:_reply",
+            4.2
+          ],
+          [
+            "call.py:_speak",
+            4.0
+          ],
+          [
+            "call.py:_speak_to_page",
+            4.0
+          ],
+          [
+            "writer.py:_write_websocket_frame",
+            4.0
+          ]
+        ],
+        "object_growth": [
+          [
+            "Cell",
+            152
+          ],
+          [
+            "frozenset",
+            142
+          ],
+          [
+            "tuple",
+            139
+          ],
+          [
+            "function",
+            90
+          ],
+          [
+            "BindParameter",
+            76
+          ],
+          [
+            "cell",
+            64
+          ],
+          [
+            "_truncated_label",
+            53
+          ],
+          [
+            "_ColumnsPlusNames",
+            52
+          ],
+          [
+            "ResultColumnsEntry",
+            52
+          ],
+          [
+            "Integer",
+            41
+          ],
+          [
+            "lock",
+            37
+          ],
+          [
+            "ReferenceType",
+            22
+          ],
+          [
+            "Thread",
+            19
+          ],
+          [
+            "_ThreadHandle",
+            19
+          ],
+          [
+            "Condition",
+            19
+          ],
+          [
+            "WorkerContext",
+            17
+          ],
+          [
+            "traceback",
+            17
+          ],
+          [
+            "Empty",
+            17
+          ],
+          [
+            "MutexValue",
+            16
+          ],
+          [
+            "Statement",
+            15
+          ]
+        ],
+        "marks": [
+          {
+            "label": "warm",
+            "t": 1797946172.581296
+          },
+          {
+            "label": "after",
+            "t": 1797946716.9153426
+          }
+        ],
+        "memory_growth": null,
+        "folder": "<scratchpad>\\p7b\\subset\\win-profile.raw\\profile-25-r1"
+      }
+    }
+  ],
+  "summary": {
+    "25": {
+      "repeats": 1,
+      "audio_pace_pct": {
+        "median": 64.1,
+        "min": 64.1,
+        "max": 64.1
+      },
+      "generator_cpu_pct": {
+        "median": 8.8,
+        "min": 8.8,
+        "max": 8.8
+      },
+      "transcript_p95_ms": {
+        "median": 4024.4,
+        "min": 4024.4,
+        "max": 4024.4
+      },
+      "transcript_p99_ms": {
+        "median": 4232.4,
+        "min": 4232.4,
+        "max": 4232.4
+      },
+      "first_audio_p95_ms": {
+        "median": 2100.1,
+        "min": 2100.1,
+        "max": 2100.1
+      },
+      "suggestion_p95_ms": {
+        "median": 378.6,
+        "min": 378.6,
+        "max": 378.6
+      },
+      "translation_p95_ms": null,
+      "recovery_p95_ms": null,
+      "storm_reconnect_p95_ms": null,
+      "loop_lag_p99_peak_ms": {
+        "median": 223.1,
+        "min": 223.09,
+        "max": 223.09
+      },
+      "threads_peak": {
+        "median": 44.0,
+        "min": 44.0,
+        "max": 44.0
+      },
+      "provider_waiting_peak": {
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "rss_peak_mb": {
+        "median": 183.4,
+        "min": 183.4,
+        "max": 183.4
+      },
+      "errors_total": {
+        "median": 188,
+        "min": 188,
+        "max": 188
+      },
+      "leftovers_clean": true
+    }
+  },
+  "generated_at": "2026-12-22T13:38:38+00:00"
+}

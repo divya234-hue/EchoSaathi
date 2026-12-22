@@ -491,7 +491,11 @@ class Call:
                 lines=finished.lines,
                 summary=summary,
             )
-            return await self._history.save(self.user_id, call)
+            metrics.history_saves_active.inc()
+            try:
+                return await self._history.save(self.user_id, call)
+            finally:
+                metrics.history_saves_active.dec()
         except Exception:
             log.exception("history.save_failed")  # the summary already reached the page
             return None

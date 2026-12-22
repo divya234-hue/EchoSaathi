@@ -1,0 +1,36 @@
+
+25 sessions, repeat 1, 600 s
+  opened 25; admission p50 6 / p95 35 / p99 51 ms (n=25)
+  audio pace 34.5%; generator CPU 7.2%
+  transcript       p50 2445 / p95 3990 / p99 4202 ms (n=1209)
+  first_audio      p50 317 / p95 2714 / p99 2938 ms (n=3595)
+  suggestion       p50 304 / p95 409 / p99 501 ms (n=1209)
+  threads peak 40.0, provider waiting peak 0.0, loop lag p99 peak 499.78 ms, RSS peak 157 MB
+  markers 5000 sent, 1209 answered, 3691 lost (100 pending at the end)
+  errors {'error:too_many_replies': 1454}
+  over time (30 s buckets): pace %, transcript p95 ms, lost %
+         0 s    96.0      32.5     0.0
+        30 s    99.5     266.5     0.0
+        60 s    87.7    3766.7    15.6
+        90 s    69.0    3943.6     0.0
+       120 s    50.9    4032.8    14.0
+       150 s    32.5    4487.3    90.8
+       180 s    21.3    4460.2    98.8
+       210 s    18.0    4227.7    98.8
+       240 s    18.0      None   100.0
+       270 s    17.0      None   100.0
+       300 s    17.9    4347.7    99.6
+       330 s    17.6    4219.2    99.6
+       360 s    16.4    4281.0    99.6
+       390 s    15.8      None   100.0
+       420 s    17.8      None   100.0
+       450 s    19.0    4283.8    99.6
+       480 s    19.6      None   100.0
+       510 s    18.5      None   100.0
+       540 s    18.0      None   100.0
+       570 s    17.5      None   100.0
+       600 s    25.1      None   100.0
+  leftovers {'pages': 0.0, 'provider_connections': 0, 'pool_active': 0.0, 'pool_waiting': 0.0, 'cleanup_tasks': 0.0, 'stt_sessions': 0.0, 'asyncio_tasks_added': -1.0} (after 6.2 s)
+  history: 25 of 25 calls saved
+
+Wrote /out/linux-25.json

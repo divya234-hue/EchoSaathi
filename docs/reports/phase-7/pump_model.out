@@ -1,0 +1,33 @@
+ideal rate 31.25 frames/s, MIN_GAP=0.75, MAX_LATE_S=0.5
+
+== wake grid 0.000 ms (0 = exact)
+  no jitter              rate  99.97%  queue end   0  60-frame backlog drained at None s
+  eps 0-4 ms uniform     rate  99.97%  queue end   0  60-frame backlog drained at None s
+  eps 0-7 ms uniform     rate  99.97%  queue end   0  60-frame backlog drained at None s
+  eps 0-9 ms uniform     rate  99.97%  queue end   0  60-frame backlog drained at None s
+  5% of wakes +10 ms     rate  99.97%  queue end   0  60-frame backlog drained at None s
+  10% of wakes +10 ms    rate  99.97%  queue end   0  60-frame backlog drained at None s
+
+== wake grid 1.000 ms (0 = exact)
+  no jitter              rate  99.95%  queue end   1  60-frame backlog drained at None s
+  eps 0-4 ms uniform     rate  99.97%  queue end   0  60-frame backlog drained at None s
+  eps 0-7 ms uniform     rate  99.97%  queue end   0  60-frame backlog drained at None s
+  eps 0-9 ms uniform     rate  99.97%  queue end   0  60-frame backlog drained at None s
+  5% of wakes +10 ms     rate  99.97%  queue end   0  60-frame backlog drained at None s
+  10% of wakes +10 ms    rate  99.97%  queue end   0  60-frame backlog drained at None s
+
+== wake grid 15.625 ms (0 = exact)
+  no jitter              rate  99.97%  queue end   0  60-frame backlog drained at None s
+  eps 0-4 ms uniform     rate  99.97%  queue end   0  60-frame backlog drained at None s
+  eps 0-7 ms uniform     rate  99.97%  queue end   0  60-frame backlog drained at None s
+  eps 0-9 ms uniform     rate  93.01%  queue end 127  60-frame backlog drained at None s
+  5% of wakes +10 ms     rate  99.60%  queue end  14  60-frame backlog drained at None s
+  10% of wakes +10 ms    rate  97.33%  queue end  99  60-frame backlog drained at None s
+
+== candidate: smaller MIN_GAP only when behind is modelled as min_gap 0.25
+  no jitter              rate  99.97%  queue end   0  backlog drained at None s
+  eps 0-4 ms uniform     rate  99.97%  queue end   0  backlog drained at None s
+  eps 0-7 ms uniform     rate  99.97%  queue end   0  backlog drained at None s
+  eps 0-9 ms uniform     rate  99.97%  queue end   0  backlog drained at None s
+  5% of wakes +10 ms     rate  99.97%  queue end   0  backlog drained at None s
+  10% of wakes +10 ms    rate  99.97%  queue end   0  backlog drained at None s

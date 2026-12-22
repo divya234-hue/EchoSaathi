@@ -1,0 +1,36 @@
+
+25 sessions, repeat 1, 600 s
+  opened 25; admission p50 6 / p95 8 / p99 12 ms (n=25)
+  audio pace 63.0%; generator CPU 8.8%
+  transcript       p50 505 / p95 4019 / p99 4241 ms (n=1012)
+  first_audio      p50 20 / p95 2130 / p99 2856 ms (n=4837)
+  suggestion       p50 316 / p95 382 / p99 430 ms (n=1012)
+  threads peak 41.0, provider waiting peak 1.0, loop lag p99 peak 301.91 ms, RSS peak 188 MB
+  markers 5000 sent, 1012 answered, 3888 lost (100 pending at the end)
+  errors {'error:too_many_replies': 154}
+  over time (30 s buckets): pace %, transcript p95 ms, lost %
+         0 s    95.1     286.1     0.0
+        30 s    99.8     508.1     0.0
+        60 s    96.6    1785.6    42.0
+        90 s    90.4    4009.5    14.0
+       120 s    85.3    4014.9    88.4
+       150 s    82.7    4027.4    88.4
+       180 s    75.0    4064.1    78.0
+       210 s    74.6    4019.1    98.4
+       240 s    70.4    4119.3    97.6
+       270 s    64.5      None   100.0
+       300 s    60.4    4018.8    99.2
+       330 s    57.3    4150.9    99.6
+       360 s    55.8      None   100.0
+       390 s    51.5    4140.9    99.2
+       420 s    42.0    4317.1    94.0
+       450 s    33.5    4281.4    97.2
+       480 s    29.0      None   100.0
+       510 s    32.2      None   100.0
+       540 s    31.2    4241.0    99.6
+       570 s    30.9    4290.4    99.6
+       600 s    None      None   100.0
+  leftovers {'pages': 0.0, 'provider_connections': 0, 'pool_active': 0.0, 'pool_waiting': 0.0, 'cleanup_tasks': 0.0, 'stt_sessions': 0.0, 'asyncio_tasks_added': 0.0} (after 4.0 s)
+  history: 25 of 25 calls saved
+
+Wrote <scratchpad>/p7b/ab/A-deflate-on.json

@@ -1,0 +1,36 @@
+
+25 sessions, repeat 1, 600 s
+  opened 25; admission p50 6 / p95 7 / p99 14 ms (n=25)
+  audio pace 100.0%; generator CPU 7.7%
+  transcript       p50 66 / p95 261 / p99 327 ms (n=5000)
+  first_audio      p50 13 / p95 37 / p99 41 ms (n=4975)
+  suggestion       p50 318 / p95 332 / p99 344 ms (n=5000)
+  threads peak 21.0, provider waiting peak 0.0, loop lag p99 peak 16.44 ms, RSS peak 129 MB
+  markers 5000 sent, 5000 answered, 0 lost (0 pending at the end)
+  errors none
+  over time (30 s buckets): pace %, transcript p95 ms, lost %
+         0 s    95.8      85.3     0.0
+        30 s   100.2      82.6     0.0
+        60 s    99.9      67.0     0.0
+        90 s    99.9      84.8     0.0
+       120 s   100.0      86.8     0.0
+       150 s   100.1     111.6     0.0
+       180 s   100.0     162.3     0.0
+       210 s    99.1     314.5     0.0
+       240 s   100.5     343.0     0.0
+       270 s   100.4     164.9     0.0
+       300 s   100.0     120.5     0.0
+       330 s    99.9      99.4     0.0
+       360 s    99.7     158.2     0.0
+       390 s    99.9     227.8     0.0
+       420 s   100.4     135.3     0.0
+       450 s   100.0      85.2     0.0
+       480 s   100.0      86.3     0.0
+       510 s   100.0     102.3     0.0
+       540 s   100.0     101.6     0.0
+       570 s   100.0     109.2     0.0
+       600 s    None      71.6     0.0
+  leftovers {'pages': 0.0, 'provider_connections': 0, 'pool_active': 0.0, 'pool_waiting': 0.0, 'cleanup_tasks': 0.0, 'stt_sessions': 0.0, 'asyncio_tasks_added': 0.0} (after 3.0 s)
+  history: 25 of 25 calls saved
+
+Wrote <scratchpad>/p7b/fixG/G1-fix.json

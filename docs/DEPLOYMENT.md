@@ -251,6 +251,64 @@ gives saves up to 12 seconds to finish (see [Durability](#metrics-history) for t
 whole stop). To return to an older version, check out
 its commit and restore the backup if the update included a migration.
 
+## Startup, shutdown and health checks
+
+**Startup with `compose.yaml`.**
+
+1. PostgreSQL starts. It is checked with `pg_isready` every 5 seconds.
+2. Once it is healthy, the `migrate` service runs `alembic upgrade head` and exits.
+3. Only after that succeeds does the `app` container start.
+   - Its file system is read-only, apart from `/tmp` and the speech cache volume
+     at `/app/backend/cache`.
+   - It is restarted unless you stop it.
+
+**Startup inside the server** (`server.py`, then `_lifecycle` in `app/main.py`):
+
+1. Read the settings. Refuse to start, with the reason, on a missing key or an
+   unsafe combination.
+2. Set up logging.
+3. With SQLite and sign-in on, apply the migrations. PostgreSQL is migrated as
+   a separate step, as above.
+4. On Windows only, ask for 1 ms timer resolution (see
+   [Windows and Linux](#windows-and-linux)).
+5. Start the provider thread pool, the runtime measurements and the metrics
+   saving.
+
+If a later startup step fails, the timer request is still released, and the
+process exits with the error.
+
+**Health checks.**
+
+- `/healthz` answers while the process is alive.
+- `/readyz` checks the database and its migration level, as described under
+  [Monitoring](#monitoring).
+- The image's `HEALTHCHECK` calls `/readyz` every 30 seconds, with a 5-second
+  timeout, after a 15-second start period.
+
+**A clean stop** (`docker compose stop`, or Ctrl+C when running directly) runs in
+this order:
+
+1. Every page is closed with code `1001`. Open connections get up to 3 seconds.
+2. Call summaries and history saves get up to 12 seconds.
+3. Transcript translation is closed.
+4. The runtime measurements stop.
+5. The metrics are saved, with up to 10 seconds.
+6. The database connection closes.
+7. On Windows, the timer request is released.
+
+`compose.yaml` allows 30 seconds before it kills the container. The measured
+stop times are under [Durability](#metrics-history).
+
+**A forced kill** skips all of this:
+- Unsaved minutes of metrics are lost.
+- Call work still in progress, such as summaries and history saves, does not
+  finish.
+- On Windows, the system drops the timer request when the process exits.
+
+Ctrl+C on Windows was checked once with the real startup path, by raising the
+interrupt Ctrl+C raises: the timer request was released exactly once. A real
+key press in a console has not been tested.
+
 ## Backups
 
 ```bash
@@ -291,12 +349,59 @@ empty and fill again from the next minute.
   In `http_requests_total`, a page WebSocket counts as `101` however it ends, and
   `499` is a request whose client left before any answer was sent. Neither is a
   server error.
+- Runtime health on `/metrics`, described in [Runtime measurements](#runtime-measurements).
 - `/api/admin/metrics` for administrators: see [Metrics history](#metrics-history).
 - Logs are JSON on standard output in production. Join entries by `request_id`
   or `connection_id`.
 - Alert rules for the metrics history are in `deploy/prometheus`; see
   [Alerts](#alerts). They are examples to install: nothing in this repository runs
   Prometheus or Alertmanager.
+
+### Runtime measurements
+
+The server measures its own health while it runs (`app/core/runtime.py`). A
+timer fires every 250 ms and a sample is taken every second, on the event loop.
+Each sample reads a few counters and makes one system call, so it does not delay
+audio. The samplers start with the app and stop at shutdown, before the database
+closes. Labels come only from the fixed sets shown below; none carries a user,
+call, transcript or address.
+
+| Series | Meaning |
+|---|---|
+| `runtime_event_loop_lag_seconds` | Histogram: how late each 250 ms timer fired. A late timer means the loop was busy, and audio and messages waited for it |
+| `runtime_event_loop_lag_window_seconds{stat}` | The same over the last 60 seconds: `p50`, `p95`, `p99`, `max` |
+| `runtime_pool_tasks{pool,state}` | Work in a thread pool: `active` (running) or `waiting` (queued). `pool="provider"` is the shared pool for speech synthesis, suggestions and summaries (`PROVIDER_THREADS`, 64). `pool="translation"` is the translation pool; it never queues, because it refuses work as `busy` instead |
+| `runtime_pool_workers{pool}` | Threads the pool may use |
+| `runtime_pool_utilization{pool}` | `active` ÷ `workers`, from 0 to 1 |
+| `runtime_rss_bytes` | Resident memory (on Windows, the working set) |
+| `runtime_threads` | Threads in the process |
+| `runtime_asyncio_tasks` | Tasks on the event loop |
+| `runtime_cleanup_tasks` | Call-closing work still running: summaries and history saves after a page has left |
+| `runtime_history_saves_active` | History saves in progress |
+| `runtime_measurement_available{measurement}` | 1 if the measurement works here, 0 if it failed or the platform does not support it (memory is read on Linux and Windows only). `measurement` is one of `loop_lag`, `rss`, `threads`, `tasks`, `pools`, `cleanup` |
+| `runtime_sampler_errors_total{measurement}` | Failed measurements. A failure is logged as `runtime.measurement_failed` and never stops the other measurements |
+
+Audio forwarding, from the page's microphone to speech recognition (`stt.py`). A
+frame is 32 ms of audio; each session queues up to 128 frames (4 seconds) and
+forwards one frame every 32 ms:
+
+| Series | Meaning |
+|---|---|
+| `audio_frames_total{stage}` | Frames by stage: `received` from the page, `dropped` because the queue was full (the oldest goes; this is lost audio), `sent` to the provider, `gap` (silence sent because nothing was queued), `muted` (replaced by silence while the app speaks). For each session, received = sent + dropped + still queued |
+| `audio_pump_resets_total` | Times forwarding fell more than 0.5 s behind its schedule and resumed instead of catching up |
+| `audio_pump_skipped_ticks_total` | Frame slots given up by those resets. The audio stays queued, so it arrives later or is dropped |
+| `audio_send_seconds_total` | Time spent waiting for the provider socket to accept frames |
+| `audio_queue_frames`, `audio_queue_frames_max` | Frames waiting, over all sessions and in the fullest one. Read when `/metrics` is scraped |
+
+Any increase in `dropped` means callers' words were lost. A queue that stays
+near 128 frames means transcripts arrive up to 4 seconds late.
+
+Things to watch, from the load tests: provider `waiting` above 0 for more than a
+few seconds means speech replies are queueing behind other work. Event-loop
+`p99` above about 50 ms means audio is being delayed. On Windows, an event-loop
+`p99` that stays near 16 ms while `audio_pump_resets_total` rises and
+`audio_queue_frames_max` grows means the 1 ms timer request is not in effect;
+see [Windows and Linux](#windows-and-linux). No alert rules use these series yet.
 
 ## Metrics history
 
@@ -533,6 +638,49 @@ address would break sign-in to calls and phone routing. Two copies saving the sa
 metrics minute could also lose one copy's counts. Measured capacity on one development machine is in
 [TESTING.md](TESTING.md#load-test). To serve separate groups, run separate
 deployments.
+
+## Windows and Linux
+
+| | Linux (the container) | Windows (running `server.py` directly) |
+|---|---|---|
+| Timer | Nothing is requested; neither Windows call is made | The server asks for 1 ms timer resolution at startup and releases it at a clean stop. Logged at `INFO` as `timer.resolution_requested` and `timer.resolution_released`; a refusal or failure is logged as a warning and the server runs on the default timer |
+| Cost | None | About 3 percentage points of one CPU core more in the load tests, and battery on a laptop, while the server runs. There is no setting to turn it off |
+| Talk-mode audio at 25 calls | Not measured since the latest changes | Without the 1 ms timer, audio fell slowly behind (97.6–98.5% of real time) in two 3-minute runs. With it, it kept pace in two runs; in two later runs Windows honoured the request for only about 30 seconds. **Inconclusive**; see [ARCHITECTURE.md](ARCHITECTURE.md#audio-forwarding-and-the-windows-timer) |
+| Memory measurement | Supported | Supported (working set) |
+
+The request belongs to the server process only and ends with it. According to
+Microsoft's documentation for `timeBeginPeriod`, Windows 10 (version 2004) and
+later apply it to the requesting process rather than the whole system. In the
+load tests, the system-wide timer reading was not a reliable sign that the
+request was working. Watch the event-loop lag and the audio series
+instead (see [Runtime measurements](#runtime-measurements)).
+
+The load-test harness stops its server with a forced kill, so the clean release
+cannot be seen there. On Windows, its `long-session` and `long-timer1ms`
+scenarios now both run with the 1 ms request.
+
+## Known operational limitations
+
+- **Not established for production.** The app has not run in production. The
+  proxy, backup and restore examples above have not been tested with this
+  project.
+- **One process.** Run one copy. A restart or update ends calls in progress.
+- **Load results are narrow.** They come from one Windows development machine
+  with stand-in providers ([TESTING.md](TESTING.md#load-test), the
+  [README](../README.md#performance-under-load) and the
+  [Phase 7 reports](reports/phase-7/README.md)). They are not a capacity
+  guarantee.
+- **Talk-mode audio on Windows.** The 1 ms timer request's sustained effect is
+  not settled.
+- **Linux at 25 calls** has not been measured since the latest changes.
+- **Delay after a stall.** If forwarding falls more than 0.5 seconds behind, the
+  delay can last: transcripts may then arrive up to 4 seconds late until the
+  queue empties.
+- **Speech cache.** The cache volume is limited to 200 MB, oldest clips first,
+  but that limit and its ten-minute check have been exercised by unit tests
+  only, not under load.
+- **Not enabled by default.** Transcript translation and the Exotel pilot are
+  off unless configured. See their sections above for their own caveats.
 
 ## Without containers
 

@@ -3,17 +3,18 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from aiohttp import web
 
 import exotel
 from app.api import account, admin, auth, metrics, system
-from app.context import CONTEXT, build_context
+from app.context import CONTEXT, Context, build_context
 from app.core.config import Settings
 from app.core.env import BACKEND_DIR
 from app.core.errors import NotFound
+from app.core.runtime import InstrumentedExecutor, RuntimeSampler
+from app.core.timer import TimerResolution
 from app.middleware import MIDDLEWARES, remember_status
 from app.websocket.handler import ws_handler
 
@@ -51,15 +52,40 @@ async def unknown_api(_request: web.Request) -> web.StreamResponse:
     raise NotFound("Not found.")
 
 
+def _sampler(context: Context, threads: InstrumentedExecutor) -> RuntimeSampler:
+    pools = {"provider": lambda: (*threads.counts(), threads.max_workers)}
+    translation = context.translation
+    if translation is not None:
+        # Every request it accepts holds one of its threads, so none ever waits.
+        pools["translation"] = lambda: (translation.busy, 0, translation.max_concurrent)
+    return RuntimeSampler(pools, cleanup_count=lambda: context.cleanup.count)
+
+
 async def _lifecycle(app: web.Application) -> AsyncIterator[None]:
-    threads = ThreadPoolExecutor(PROVIDER_THREADS, thread_name_prefix="provider")
-    asyncio.get_running_loop().set_default_executor(threads)
-    await app[CONTEXT].metrics.start()
-    yield
+    # First in, last out: held for the whole run, given back even if startup fails
+    # (aiohttp does not run cleanup when startup raises).
+    timer = TimerResolution()
+    timer.acquire()
+    try:
+        threads = InstrumentedExecutor(PROVIDER_THREADS, thread_name_prefix="provider")
+        asyncio.get_running_loop().set_default_executor(threads)
+        sampler = _sampler(app[CONTEXT], threads)
+        await sampler.start()
+        await app[CONTEXT].metrics.start()
+        try:
+            yield
+        finally:
+            await _stop(app, sampler)
+    finally:
+        timer.release()
+
+
+async def _stop(app: web.Application, sampler: RuntimeSampler) -> None:
     await app[CONTEXT].cleanup.drain(CLEANUP_TIMEOUT_S)
     translation = app[CONTEXT].translation
     if translation is not None:
         translation.close()  # does not wait for a provider still answering
+    await sampler.stop()
     await app[CONTEXT].metrics.stop()  # saves what is left, before the database closes
     accounts = app[CONTEXT].accounts
     if accounts is not None:

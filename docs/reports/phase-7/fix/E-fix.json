@@ -1,0 +1,1529 @@
+{
+  "schema_version": 2,
+  "kind": "synthetic",
+  "scenario": "long-session",
+  "config": {
+    "description": "Sessions held for ten minutes with suggestions and history, to watch audio, memory, threads and tasks over time.",
+    "sessions": [
+      25
+    ],
+    "duration_s": 600,
+    "ramp_s": 0.5,
+    "generators": 1,
+    "database": "sqlite",
+    "history": true,
+    "llm": {
+      "latency_ms": 300,
+      "failure_rate": 0.0
+    },
+    "translation": null,
+    "stt": {
+      "latency_ms": 0,
+      "failure_rate": 0.0,
+      "language": "en"
+    },
+    "tts": {
+      "latency_ms": 0,
+      "failure_rate": 0.0
+    },
+    "events": {
+      "provider_drop_at_s": null,
+      "storm": null,
+      "db_slow": null,
+      "db_outage": null
+    },
+    "settle_s": 3.0,
+    "seed": 7,
+    "bucket_s": null,
+    "profile": null,
+    "server_timer_1ms": false
+  },
+  "environment": {
+    "platform": "Windows 11",
+    "machine": "AMD64",
+    "cpu_count": 16,
+    "python": "3.14.10",
+    "git": {
+      "commit": "329bd9927fb40d30b28ba6e96f70d2432280bb39",
+      "dirty": true
+    },
+    "database": {
+      "kind": "sqlite",
+      "version": "SQLite 3.53.1"
+    },
+    "generators": 1,
+    "providers": "local stand-ins (no real provider calls)",
+    "topology": "server, stand-ins and generators on one machine"
+  },
+  "runs": [
+    {
+      "repeat": 1,
+      "sessions": 25,
+      "duration_s": 600,
+      "started_at": "2026-12-22T14:57:39+00:00",
+      "sessions_opened": 25,
+      "latency_ms": {
+        "admission": {
+          "count": 25,
+          "p50": 8.9,
+          "p95": 43.6,
+          "p99": 55.6,
+          "max": 55.6
+        },
+        "transcript": {
+          "count": 4966,
+          "p50": 55.0,
+          "p95": 372.4,
+          "p99": 887.6,
+          "max": 1013.0
+        },
+        "first_audio": {
+          "count": 4975,
+          "p50": 9.5,
+          "p95": 25.1,
+          "p99": 39.4,
+          "max": 234.2
+        },
+        "suggestion": {
+          "count": 4966,
+          "p50": 314.8,
+          "p95": 331.4,
+          "p99": 342.7,
+          "max": 371.2
+        },
+        "translation": {
+          "count": 0,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "recovery": {
+          "count": 0,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "storm_reconnect": {
+          "count": 0,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        }
+      },
+      "audio_pace_pct": 99.8,
+      "generator_pace_pct": 100.0,
+      "generator_cpu_pct": 9.3,
+      "errors": {},
+      "translation": {},
+      "provider": {
+        "recovered": 0,
+        "storm_failed": 0,
+        "stand_in_counts": {
+          "stt_connects": 25,
+          "markers": 4966,
+          "llm_suggest": 4966,
+          "tts_requests": 4975
+        }
+      },
+      "server": {
+        "samples": 589,
+        "rss_bytes": {
+          "start": 112996352.0,
+          "peak": 133931008.0,
+          "end": 73207808.0
+        },
+        "threads": {
+          "start": 3.0,
+          "peak": 37.0,
+          "end": 37.0
+        },
+        "asyncio_tasks": {
+          "start": 6.0,
+          "peak": 199.0,
+          "end": 181.0
+        },
+        "loop_lag_ms": {
+          "p99_peak": 37.01,
+          "max_peak": 190.57
+        },
+        "pools": {
+          "provider_active_peak": 18.0,
+          "provider_waiting_peak": 1.0,
+          "translation_active_peak": 0.0
+        },
+        "cleanup_tasks": {
+          "start": 0.0,
+          "peak": 0.0,
+          "end": 0.0
+        }
+      },
+      "leftovers": {
+        "pages": 0.0,
+        "provider_connections": 0,
+        "pool_active": 0.0,
+        "pool_waiting": 0.0,
+        "cleanup_tasks": 0.0,
+        "stt_sessions": 0.0,
+        "asyncio_tasks_added": 0.0
+      },
+      "seconds_to_clean": 3.0,
+      "history": {
+        "enabled": true,
+        "conversations_saved": 25,
+        "calls_ended": 25
+      },
+      "events": {},
+      "database": {
+        "kind": "sqlite",
+        "version": "SQLite 3.53.1"
+      },
+      "markers": {
+        "sent": 5000,
+        "answered": 4966,
+        "lost": 0,
+        "unanswered_at_end": 34,
+        "unmatched_transcripts": 0,
+        "duplicate_transcripts": 0
+      },
+      "host_timer_ms": {
+        "start": 1.0,
+        "end": 1.0
+      },
+      "server_timer_1ms": false,
+      "timeseries": {
+        "bucket_s": 30.0,
+        "buckets": [
+          {
+            "start_s": 0.0,
+            "end_s": 30.0,
+            "pace_pct": 96.1,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 37.2,
+              "p95": 64.4,
+              "p99": 75.1,
+              "max": 92.8
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 9.6,
+              "p95": 17.2,
+              "p99": 29.5,
+              "max": 40.2
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 313.2,
+              "p95": 328.2,
+              "p99": 343.7,
+              "max": 355.3
+            },
+            "audio_frames": {
+              "received": 22971.0,
+              "dropped": 0.0,
+              "sent": 22946.0,
+              "gap": 26.0,
+              "muted": 2126.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.13,
+            "audio_queue_peak": 46.0,
+            "audio_queue_max_peak": 3.0,
+            "loop_lag": {
+              "ticks": 120.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 37.01,
+              "window_max_peak_ms": 37.01
+            },
+            "rss_mb_peak": 126.4,
+            "threads_peak": 22.0,
+            "asyncio_tasks_peak": 196.0,
+            "provider_active_peak": 15.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.9,
+            "generator_lag_ms": {
+              "p99": 15.9,
+              "max": 16.3
+            }
+          },
+          {
+            "start_s": 30.0,
+            "end_s": 60.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 37.5,
+              "p95": 90.4,
+              "p99": 103.4,
+              "max": 130.2
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 9.9,
+              "p95": 31.5,
+              "p99": 58.2,
+              "max": 59.4
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 313.8,
+              "p95": 322.5,
+              "p99": 335.3,
+              "max": 371.2
+            },
+            "audio_frames": {
+              "received": 23097.0,
+              "dropped": 0.0,
+              "sent": 23098.0,
+              "gap": 1.0,
+              "muted": 2034.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.126,
+            "audio_queue_peak": 67.0,
+            "audio_queue_max_peak": 4.0,
+            "loop_lag": {
+              "ticks": 115.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 20.99,
+              "window_max_peak_ms": 37.01
+            },
+            "rss_mb_peak": 127.4,
+            "threads_peak": 22.0,
+            "asyncio_tasks_peak": 193.0,
+            "provider_active_peak": 12.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 19.0,
+            "generator_lag_ms": {
+              "p99": 16.7,
+              "max": 17.0
+            }
+          },
+          {
+            "start_s": 60.0,
+            "end_s": 90.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 36.5,
+              "p95": 70.1,
+              "p99": 78.9,
+              "max": 105.7
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 8.8,
+              "p95": 18.2,
+              "p99": 37.1,
+              "max": 39.7
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 313.3,
+              "p95": 324.5,
+              "p99": 339.0,
+              "max": 345.0
+            },
+            "audio_frames": {
+              "received": 23905.0,
+              "dropped": 0.0,
+              "sent": 23904.0,
+              "gap": 0.0,
+              "muted": 2379.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.129,
+            "audio_queue_peak": 50.0,
+            "audio_queue_max_peak": 3.0,
+            "loop_lag": {
+              "ticks": 120.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 17.02,
+              "window_max_peak_ms": 37.01
+            },
+            "rss_mb_peak": 126.7,
+            "threads_peak": 22.0,
+            "asyncio_tasks_peak": 185.0,
+            "provider_active_peak": 4.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 19.2,
+            "generator_lag_ms": {
+              "p99": 16.5,
+              "max": 17.3
+            }
+          },
+          {
+            "start_s": 90.0,
+            "end_s": 120.0,
+            "pace_pct": 99.9,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 40.6,
+              "p95": 70.5,
+              "p99": 83.6,
+              "max": 126.5
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 9.7,
+              "p95": 23.2,
+              "p99": 32.4,
+              "max": 37.1
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 312.4,
+              "p95": 325.8,
+              "p99": 338.6,
+              "max": 345.3
+            },
+            "audio_frames": {
+              "received": 23103.0,
+              "dropped": 0.0,
+              "sent": 23098.0,
+              "gap": 0.0,
+              "muted": 2077.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.124,
+            "audio_queue_peak": 63.0,
+            "audio_queue_max_peak": 4.0,
+            "loop_lag": {
+              "ticks": 115.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 14.58,
+              "window_max_peak_ms": 17.02
+            },
+            "rss_mb_peak": 127.3,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 182.0,
+            "provider_active_peak": 1.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 18.1,
+            "generator_lag_ms": {
+              "p99": 16.0,
+              "max": 16.6
+            }
+          },
+          {
+            "start_s": 120.0,
+            "end_s": 150.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 40.7,
+              "p95": 82.8,
+              "p99": 98.7,
+              "max": 103.1
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 9.4,
+              "p95": 24.0,
+              "p99": 34.6,
+              "max": 42.0
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 314.7,
+              "p95": 330.7,
+              "p99": 350.0,
+              "max": 362.5
+            },
+            "audio_frames": {
+              "received": 23148.0,
+              "dropped": 0.0,
+              "sent": 23145.0,
+              "gap": 6.0,
+              "muted": 2284.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.122,
+            "audio_queue_peak": 53.0,
+            "audio_queue_max_peak": 3.0,
+            "loop_lag": {
+              "ticks": 116.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 14.74,
+              "window_max_peak_ms": 15.91
+            },
+            "rss_mb_peak": 127.7,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 182.0,
+            "provider_active_peak": 1.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 17.4,
+            "generator_lag_ms": {
+              "p99": 15.9,
+              "max": 20.6
+            }
+          },
+          {
+            "start_s": 150.0,
+            "end_s": 180.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 53.9,
+              "p95": 100.8,
+              "p99": 107.2,
+              "max": 110.9
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 9.1,
+              "p95": 23.1,
+              "p99": 37.8,
+              "max": 45.8
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 315.2,
+              "p95": 331.0,
+              "p99": 346.9,
+              "max": 348.1
+            },
+            "audio_frames": {
+              "received": 23922.0,
+              "dropped": 0.0,
+              "sent": 23923.0,
+              "gap": 0.0,
+              "muted": 2267.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.126,
+            "audio_queue_peak": 61.0,
+            "audio_queue_max_peak": 4.0,
+            "loop_lag": {
+              "ticks": 120.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 14.75,
+              "window_max_peak_ms": 17.85
+            },
+            "rss_mb_peak": 126.1,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 189.0,
+            "provider_active_peak": 8.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 18.1,
+            "generator_lag_ms": {
+              "p99": 15.8,
+              "max": 16.4
+            }
+          },
+          {
+            "start_s": 180.0,
+            "end_s": 210.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 42.4,
+              "p95": 83.3,
+              "p99": 97.7,
+              "max": 105.4
+            },
+            "first_audio_ms": {
+              "count": 248,
+              "p50": 9.5,
+              "p95": 31.1,
+              "p99": 38.7,
+              "max": 42.2
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 314.7,
+              "p95": 331.3,
+              "p99": 344.3,
+              "max": 347.5
+            },
+            "audio_frames": {
+              "received": 23171.0,
+              "dropped": 0.0,
+              "sent": 23165.0,
+              "gap": 0.0,
+              "muted": 2178.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.126,
+            "audio_queue_peak": 55.0,
+            "audio_queue_max_peak": 3.0,
+            "loop_lag": {
+              "ticks": 116.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 16.21,
+              "window_max_peak_ms": 26.21
+            },
+            "rss_mb_peak": 123.3,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 195.0,
+            "provider_active_peak": 13.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 17.6,
+            "generator_lag_ms": {
+              "p99": 16.1,
+              "max": 16.2
+            }
+          },
+          {
+            "start_s": 210.0,
+            "end_s": 240.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 47.7,
+              "p95": 82.4,
+              "p99": 97.8,
+              "max": 105.2
+            },
+            "first_audio_ms": {
+              "count": 245,
+              "p50": 9.0,
+              "p95": 15.1,
+              "p99": 36.4,
+              "max": 36.9
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 314.8,
+              "p95": 333.7,
+              "p99": 342.5,
+              "max": 349.7
+            },
+            "audio_frames": {
+              "received": 23880.0,
+              "dropped": 0.0,
+              "sent": 23876.0,
+              "gap": 0.0,
+              "muted": 2264.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.126,
+            "audio_queue_peak": 59.0,
+            "audio_queue_max_peak": 4.0,
+            "loop_lag": {
+              "ticks": 119.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 17.4,
+              "window_max_peak_ms": 26.21
+            },
+            "rss_mb_peak": 101.2,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 198.0,
+            "provider_active_peak": 17.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 18.4,
+            "generator_lag_ms": {
+              "p99": 16.1,
+              "max": 16.3
+            }
+          },
+          {
+            "start_s": 240.0,
+            "end_s": 270.0,
+            "pace_pct": 99.9,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 59.1,
+              "p95": 97.7,
+              "p99": 114.8,
+              "max": 122.1
+            },
+            "first_audio_ms": {
+              "count": 246,
+              "p50": 8.8,
+              "p95": 29.3,
+              "p99": 38.6,
+              "max": 43.4
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 316.1,
+              "p95": 332.1,
+              "p99": 340.1,
+              "max": 346.3
+            },
+            "audio_frames": {
+              "received": 23151.0,
+              "dropped": 0.0,
+              "sent": 23138.0,
+              "gap": 0.0,
+              "muted": 2212.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.124,
+            "audio_queue_peak": 64.0,
+            "audio_queue_max_peak": 3.0,
+            "loop_lag": {
+              "ticks": 116.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 17.4,
+              "window_max_peak_ms": 26.21
+            },
+            "rss_mb_peak": 101.6,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 199.0,
+            "provider_active_peak": 18.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 17.0,
+            "generator_lag_ms": {
+              "p99": 15.9,
+              "max": 21.1
+            }
+          },
+          {
+            "start_s": 270.0,
+            "end_s": 300.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 62.4,
+              "p95": 107.9,
+              "p99": 139.2,
+              "max": 142.1
+            },
+            "first_audio_ms": {
+              "count": 246,
+              "p50": 9.1,
+              "p95": 21.9,
+              "p99": 39.2,
+              "max": 39.7
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 315.2,
+              "p95": 326.1,
+              "p99": 341.9,
+              "max": 347.2
+            },
+            "audio_frames": {
+              "received": 23112.0,
+              "dropped": 0.0,
+              "sent": 23120.0,
+              "gap": 1.0,
+              "muted": 2258.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.135,
+            "audio_queue_peak": 71.0,
+            "audio_queue_max_peak": 4.0,
+            "loop_lag": {
+              "ticks": 115.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 15.73,
+              "window_max_peak_ms": 17.42
+            },
+            "rss_mb_peak": 101.3,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 197.0,
+            "provider_active_peak": 16.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 19.7,
+            "generator_lag_ms": {
+              "p99": 16.1,
+              "max": 17.2
+            }
+          },
+          {
+            "start_s": 300.0,
+            "end_s": 330.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 55.4,
+              "p95": 107.2,
+              "p99": 137.4,
+              "max": 140.6
+            },
+            "first_audio_ms": {
+              "count": 246,
+              "p50": 9.0,
+              "p95": 21.4,
+              "p99": 37.9,
+              "max": 42.7
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 312.9,
+              "p95": 331.6,
+              "p99": 346.7,
+              "max": 347.3
+            },
+            "audio_frames": {
+              "received": 23972.0,
+              "dropped": 0.0,
+              "sent": 23972.0,
+              "gap": 2.0,
+              "muted": 2224.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.134,
+            "audio_queue_peak": 97.0,
+            "audio_queue_max_peak": 5.0,
+            "loop_lag": {
+              "ticks": 120.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 17.06,
+              "window_max_peak_ms": 20.43
+            },
+            "rss_mb_peak": 73.9,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 193.0,
+            "provider_active_peak": 12.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 21.7,
+            "generator_lag_ms": {
+              "p99": 18.1,
+              "max": 46.4
+            }
+          },
+          {
+            "start_s": 330.0,
+            "end_s": 360.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 63.3,
+              "p95": 93.3,
+              "p99": 105.8,
+              "max": 114.9
+            },
+            "first_audio_ms": {
+              "count": 244,
+              "p50": 10.6,
+              "p95": 25.1,
+              "p99": 38.7,
+              "max": 39.5
+            },
+            "suggestion_ms": {
+              "count": 250,
+              "p50": 313.9,
+              "p95": 323.9,
+              "p99": 336.0,
+              "max": 349.6
+            },
+            "audio_frames": {
+              "received": 23108.0,
+              "dropped": 0.0,
+              "sent": 23114.0,
+              "gap": 0.0,
+              "muted": 2317.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.13,
+            "audio_queue_peak": 67.0,
+            "audio_queue_max_peak": 4.0,
+            "loop_lag": {
+              "ticks": 116.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 17.06,
+              "window_max_peak_ms": 20.43
+            },
+            "rss_mb_peak": 69.3,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 185.0,
+            "provider_active_peak": 4.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 18.2,
+            "generator_lag_ms": {
+              "p99": 16.5,
+              "max": 39.3
+            }
+          },
+          {
+            "start_s": 360.0,
+            "end_s": 390.0,
+            "pace_pct": 99.4,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 56.0,
+              "p95": 227.4,
+              "p99": 266.1,
+              "max": 269.6
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 9.1,
+              "p95": 44.9,
+              "p99": 220.7,
+              "max": 234.2
+            },
+            "suggestion_ms": {
+              "count": 246,
+              "p50": 315.7,
+              "p95": 324.8,
+              "p99": 337.6,
+              "max": 338.6
+            },
+            "audio_frames": {
+              "received": 23170.0,
+              "dropped": 0.0,
+              "sent": 23033.0,
+              "gap": 0.0,
+              "muted": 2227.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.142,
+            "audio_queue_peak": 178.0,
+            "audio_queue_max_peak": 8.0,
+            "loop_lag": {
+              "ticks": 115.0,
+              "over_50ms_pct": 0.87,
+              "over_100ms_pct": 0.87,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 16.97,
+              "window_max_peak_ms": 190.57
+            },
+            "rss_mb_peak": 121.1,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 182.0,
+            "provider_active_peak": 1.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 18.8,
+            "generator_lag_ms": {
+              "p99": 17.7,
+              "max": 18.3
+            }
+          },
+          {
+            "start_s": 390.0,
+            "end_s": 420.0,
+            "pace_pct": 100.6,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 58.5,
+              "p95": 135.5,
+              "p99": 152.8,
+              "max": 171.8
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 10.1,
+              "p95": 30.6,
+              "p99": 37.8,
+              "max": 43.1
+            },
+            "suggestion_ms": {
+              "count": 254,
+              "p50": 315.0,
+              "p95": 327.7,
+              "p99": 338.5,
+              "max": 347.9
+            },
+            "audio_frames": {
+              "received": 23974.0,
+              "dropped": 0.0,
+              "sent": 24105.0,
+              "gap": 0.0,
+              "muted": 2279.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.13,
+            "audio_queue_peak": 177.0,
+            "audio_queue_max_peak": 8.0,
+            "loop_lag": {
+              "ticks": 120.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 17.75,
+              "window_max_peak_ms": 190.57
+            },
+            "rss_mb_peak": 121.3,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 185.0,
+            "provider_active_peak": 4.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 17.8,
+            "generator_lag_ms": {
+              "p99": 16.1,
+              "max": 17.5
+            }
+          },
+          {
+            "start_s": 420.0,
+            "end_s": 450.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 56.1,
+              "p95": 92.0,
+              "p99": 102.7,
+              "max": 102.8
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 9.8,
+              "p95": 16.3,
+              "p99": 36.9,
+              "max": 39.2
+            },
+            "suggestion_ms": {
+              "count": 246,
+              "p50": 314.2,
+              "p95": 328.4,
+              "p99": 337.4,
+              "max": 346.7
+            },
+            "audio_frames": {
+              "received": 23111.0,
+              "dropped": 0.0,
+              "sent": 23118.0,
+              "gap": 1.0,
+              "muted": 2241.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.132,
+            "audio_queue_peak": 60.0,
+            "audio_queue_max_peak": 3.0,
+            "loop_lag": {
+              "ticks": 116.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 17.75,
+              "window_max_peak_ms": 190.57
+            },
+            "rss_mb_peak": 120.5,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 189.0,
+            "provider_active_peak": 8.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 17.7,
+            "generator_lag_ms": {
+              "p99": 18.1,
+              "max": 32.3
+            }
+          },
+          {
+            "start_s": 450.0,
+            "end_s": 480.0,
+            "pace_pct": 99.7,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 177.7,
+              "p95": 316.4,
+              "p99": 324.5,
+              "max": 339.3
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 10.2,
+              "p95": 30.6,
+              "p99": 39.2,
+              "max": 43.9
+            },
+            "suggestion_ms": {
+              "count": 242,
+              "p50": 315.2,
+              "p95": 331.0,
+              "p99": 336.1,
+              "max": 338.6
+            },
+            "audio_frames": {
+              "received": 23909.0,
+              "dropped": 0.0,
+              "sent": 23823.0,
+              "gap": 0.0,
+              "muted": 2360.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.111,
+            "audio_queue_peak": 252.0,
+            "audio_queue_max_peak": 11.0,
+            "loop_lag": {
+              "ticks": 119.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 15.53,
+              "window_max_peak_ms": 20.71
+            },
+            "rss_mb_peak": 121.2,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 194.0,
+            "provider_active_peak": 12.0,
+            "provider_waiting_peak": 1.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 17.2,
+            "generator_lag_ms": {
+              "p99": 16.8,
+              "max": 18.1
+            }
+          },
+          {
+            "start_s": 480.0,
+            "end_s": 510.0,
+            "pace_pct": 100.4,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 70.7,
+              "p95": 133.1,
+              "p99": 154.8,
+              "max": 164.4
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 9.0,
+              "p95": 24.2,
+              "p99": 40.5,
+              "max": 43.3
+            },
+            "suggestion_ms": {
+              "count": 252,
+              "p50": 315.5,
+              "p95": 334.0,
+              "p99": 348.3,
+              "max": 351.6
+            },
+            "audio_frames": {
+              "received": 23128.0,
+              "dropped": 0.0,
+              "sent": 23220.0,
+              "gap": 0.0,
+              "muted": 2315.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.126,
+            "audio_queue_peak": 102.0,
+            "audio_queue_max_peak": 5.0,
+            "loop_lag": {
+              "ticks": 115.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 19.29,
+              "window_max_peak_ms": 31.42
+            },
+            "rss_mb_peak": 121.4,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 197.0,
+            "provider_active_peak": 16.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.4,
+            "generator_lag_ms": {
+              "p99": 16.0,
+              "max": 16.9
+            }
+          },
+          {
+            "start_s": 510.0,
+            "end_s": 540.0,
+            "pace_pct": 100.0,
+            "markers_sent": 250,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 250,
+              "p50": 54.8,
+              "p95": 87.2,
+              "p99": 111.6,
+              "max": 115.1
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 9.4,
+              "p95": 29.2,
+              "p99": 39.8,
+              "max": 40.1
+            },
+            "suggestion_ms": {
+              "count": 245,
+              "p50": 315.3,
+              "p95": 332.4,
+              "p99": 343.9,
+              "max": 344.6
+            },
+            "audio_frames": {
+              "received": 23115.0,
+              "dropped": 0.0,
+              "sent": 23112.0,
+              "gap": 0.0,
+              "muted": 2299.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.126,
+            "audio_queue_peak": 79.0,
+            "audio_queue_max_peak": 4.0,
+            "loop_lag": {
+              "ticks": 116.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 19.29,
+              "window_max_peak_ms": 31.42
+            },
+            "rss_mb_peak": 121.2,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 199.0,
+            "provider_active_peak": 18.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 16.7,
+            "generator_lag_ms": {
+              "p99": 16.5,
+              "max": 16.8
+            }
+          },
+          {
+            "start_s": 540.0,
+            "end_s": 570.0,
+            "pace_pct": 98.8,
+            "markers_sent": 249,
+            "markers_lost": 0,
+            "markers_lost_pct": 0.0,
+            "transcript_ms": {
+              "count": 249,
+              "p50": 121.1,
+              "p95": 422.4,
+              "p99": 471.0,
+              "max": 485.8
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 9.6,
+              "p95": 23.4,
+              "p99": 36.3,
+              "max": 40.7
+            },
+            "suggestion_ms": {
+              "count": 240,
+              "p50": 316.5,
+              "p95": 339.0,
+              "p99": 349.0,
+              "max": 350.4
+            },
+            "audio_frames": {
+              "received": 23903.0,
+              "dropped": 0.0,
+              "sent": 23616.0,
+              "gap": 0.0,
+              "muted": 2345.0
+            },
+            "audio_pump_resets": 0.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.113,
+            "audio_queue_peak": 324.0,
+            "audio_queue_max_peak": 14.0,
+            "loop_lag": {
+              "ticks": 119.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 17.54,
+              "window_max_peak_ms": 31.42
+            },
+            "rss_mb_peak": 121.1,
+            "threads_peak": 23.0,
+            "asyncio_tasks_peak": 198.0,
+            "provider_active_peak": 17.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 17.2,
+            "generator_lag_ms": {
+              "p99": 16.9,
+              "max": 21.4
+            }
+          },
+          {
+            "start_s": 570.0,
+            "end_s": 600.0,
+            "pace_pct": 98.0,
+            "markers_sent": 246,
+            "markers_lost": 29,
+            "markers_lost_pct": 11.8,
+            "transcript_ms": {
+              "count": 217,
+              "p50": 709.8,
+              "p95": 969.0,
+              "p99": 993.7,
+              "max": 1013.0
+            },
+            "first_audio_ms": {
+              "count": 250,
+              "p50": 11.3,
+              "p95": 24.9,
+              "p99": 43.3,
+              "max": 43.8
+            },
+            "suggestion_ms": {
+              "count": 241,
+              "p50": 315.7,
+              "p95": 335.1,
+              "p99": 351.4,
+              "max": 353.8
+            },
+            "audio_frames": {
+              "received": 23087.0,
+              "dropped": 0.0,
+              "sent": 22622.0,
+              "gap": 0.0,
+              "muted": 2391.0
+            },
+            "audio_pump_resets": 6232.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.114,
+            "audio_queue_peak": 789.0,
+            "audio_queue_max_peak": 33.0,
+            "loop_lag": {
+              "ticks": 115.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 17.37,
+              "window_max_peak_ms": 18.01
+            },
+            "rss_mb_peak": 89.6,
+            "threads_peak": 37.0,
+            "asyncio_tasks_peak": 193.0,
+            "provider_active_peak": 12.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 18.8,
+            "generator_lag_ms": {
+              "p99": 17.2,
+              "max": 17.5
+            }
+          },
+          {
+            "start_s": 600.0,
+            "end_s": 600.5,
+            "pace_pct": 94.8,
+            "markers_sent": 5,
+            "markers_lost": 5,
+            "markers_lost_pct": 100.0,
+            "transcript_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "first_audio_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "suggestion_ms": {
+              "count": 0,
+              "p50": null,
+              "p95": null,
+              "p99": null,
+              "max": null
+            },
+            "audio_frames": {
+              "received": 787.0,
+              "dropped": 0.0,
+              "sent": 750.0,
+              "gap": 0.0,
+              "muted": 0.0
+            },
+            "audio_pump_resets": 545.0,
+            "audio_skipped_ticks": 0.0,
+            "audio_send_ms_avg": 0.095,
+            "audio_queue_peak": 826.0,
+            "audio_queue_max_peak": 34.0,
+            "loop_lag": {
+              "ticks": 4.0,
+              "over_50ms_pct": 0.0,
+              "over_100ms_pct": 0.0,
+              "over_250ms_pct": 0.0,
+              "window_p99_peak_ms": 17.25,
+              "window_max_peak_ms": 17.54
+            },
+            "rss_mb_peak": 69.8,
+            "threads_peak": 37.0,
+            "asyncio_tasks_peak": 181.0,
+            "provider_active_peak": 0.0,
+            "provider_waiting_peak": 0.0,
+            "cleanup_tasks_peak": 0.0,
+            "standin_lag_ms_peak": 15.4,
+            "generator_lag_ms": {
+              "p99": 10.3,
+              "max": 10.3
+            }
+          }
+        ]
+      },
+      "profile": null
+    }
+  ],
+  "summary": {
+    "25": {
+      "repeats": 1,
+      "audio_pace_pct": {
+        "median": 99.8,
+        "min": 99.8,
+        "max": 99.8
+      },
+      "generator_cpu_pct": {
+        "median": 9.3,
+        "min": 9.3,
+        "max": 9.3
+      },
+      "transcript_p95_ms": {
+        "median": 372.4,
+        "min": 372.4,
+        "max": 372.4
+      },
+      "transcript_p99_ms": {
+        "median": 887.6,
+        "min": 887.6,
+        "max": 887.6
+      },
+      "first_audio_p95_ms": {
+        "median": 25.1,
+        "min": 25.1,
+        "max": 25.1
+      },
+      "suggestion_p95_ms": {
+        "median": 331.4,
+        "min": 331.4,
+        "max": 331.4
+      },
+      "translation_p95_ms": null,
+      "recovery_p95_ms": null,
+      "storm_reconnect_p95_ms": null,
+      "loop_lag_p99_peak_ms": {
+        "median": 37.0,
+        "min": 37.01,
+        "max": 37.01
+      },
+      "threads_peak": {
+        "median": 37.0,
+        "min": 37.0,
+        "max": 37.0
+      },
+      "provider_waiting_peak": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "rss_peak_mb": {
+        "median": 127.7,
+        "min": 127.7,
+        "max": 127.7
+      },
+      "errors_total": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "leftovers_clean": true
+    }
+  },
+  "generated_at": "2026-12-22T15:07:56+00:00"
+}

@@ -14,6 +14,10 @@ the history setting ([section 14](#14-call-record-privacy)). The web app was the
 redesigned ([section 15](#15-frontend-upgrade)). Sections 1–12 describe
 the first upgrade, and their figures are from that time.
 
+**Update, 22 December 2026:** phase 7 measured the server under sustained load and
+fixed what it found ([section 16](#16-phase-7-behaviour-under-load)). It does not
+change the readiness statement above.
+
 ## 1. Original architecture and problems
 
 One Python process served the page, held the live call and called the providers.
@@ -260,3 +264,40 @@ sizes found no violations.
 **Not done.** Password reset has no screen, because the server does not support it.
 The app has not been tried on a physical phone, in Safari or Firefox, with a screen
 reader or with real providers. New translations need native review.
+
+## 16. Phase 7: behaviour under load
+
+Phase 7 ran 10-minute load tests with 25 browser-microphone calls on one Windows 11
+machine, every provider replaced by a local stand-in. Audio fell to 61.7–70.4% of
+real time. Two causes were found and addressed. The run reports are in
+[reports/phase-7/](reports/phase-7/README.md), and the outcome of every run is
+in [TESTING.md](TESTING.md#phase-7-load-tests).
+
+| Change | What it does | Evidence |
+|---|---|---|
+| **Speech cache index** (`tts.py`) | Storing a clip used to list and sort the whole cache folder on every store, which held up the server until audio fell behind. The cache now keeps an in-memory index, built by one scan on the first store. Clips are renamed into place under a lock, the oldest go first above 200 MB, and the folder is rescanned at most every ten minutes to notice outside changes | 30 unit tests in `test_tts_cache.py`. Two 10-minute load runs on the final code: 100% of real time, no frames dropped, no transcript markers lost. Disabling pruning alone (a diagnostic run) gave the same result, which confirmed the cause |
+| **Windows timer request** (`app/core/timer.py`, `app/main.py`) | Each call forwards one 32 ms frame every 32 ms, and Windows' default 15.6 ms timer wakes the server about 8.5 ms late on average, so forwarding fell slowly behind (97.6–98.5% of real time in 3-minute runs). The server now asks Windows for 1 ms timer resolution at startup and gives it back exactly once at shutdown, also after a failed startup. A refusal or a missing `winmm` is logged and never stops the server. Other platforms make no call | 18 unit tests in `test_timer_resolution.py`. A check with the real `make_app()` and `web.run_app()` on Windows: one request, one release, median sleep lateness 11 ms → 0.54 ms → 11 ms. **Under load the result is inconclusive**: Windows honoured the request for only about 30 seconds of each 3-minute run, both with the server's request and with the load-test switch |
+| **Runtime measurements** (`app/core/runtime.py`, `stt.py`) | New `/metrics` series for event-loop lag, thread-pool work, memory, threads, tasks, call-closing work, and audio frames by stage (received, dropped, sent) with queue lengths. Labels come only from fixed sets, with no user, call or transcript. Described in [DEPLOYMENT.md](DEPLOYMENT.md#runtime-measurements) | Unit tests in `test_runtime.py` and `test_audio_frames.py` |
+| **Load test** (`backend/loadtest/`) | Scenarios, provider stand-ins, transcript markers matched by number, and a JSON report per run with per-second server figures read from `/metrics`. Credentials and provider settings are removed from the server's environment | Unit tests in `test_loadtest.py` |
+
+**Tests.** On 22 December 2026, on Windows 11 with SQLite: backend 755 tests, 750
+passed, 5 skipped, 93% of statements covered; `ruff` and `mypy` clean. Web app
+(unchanged): 98 tests passed. Frontend lint and build, the PostgreSQL suite and CI
+were not run again for this phase.
+
+**Remaining limitations.**
+
+- All load results come from one Windows machine with stand-in providers. Real
+  provider latency and limits, real networks, other machines and more than 25
+  calls are not measured.
+- Linux has not been measured since these changes. The only Linux run, on WSL2,
+  predates the cache fix, and the production container runs Linux, where the
+  timer request does nothing.
+- The cache's 200 MB eviction and ten-minute rescan were never reached under load
+  (the cache peaked at 151.8 MB). They have unit tests only.
+- Whether the 1 ms timer request holds for a whole run on Windows has not been
+  established. It also costs some CPU and laptop battery.
+- A forced kill skips the timer release; Windows drops the request when the
+  process ends.
+- The per-second data and the diagnostic scripts behind the reports are not in the
+  repository.

@@ -1,0 +1,37 @@
+{
+ "before_startup": {
+  "p50_ms": 10.993,
+  "p95_ms": 14.884,
+  "max_ms": 20.831
+ },
+ "calls_while_running": [
+  "timeBeginPeriod"
+ ],
+ "while_running": {
+  "p50_ms": 0.539,
+  "p95_ms": 1.52,
+  "max_ms": 2.052
+ },
+ "stop_sent_at": 351905.3071,
+ "calls_total": [
+  [
+   "timeBeginPeriod",
+   1,
+   0,
+   351904.1715
+  ],
+  [
+   "timeEndPeriod",
+   1,
+   0,
+   351905.3078
+  ]
+ ],
+ "begin_count": 1,
+ "end_count": 1,
+ "after_shutdown": {
+  "p50_ms": 11.084,
+  "p95_ms": 14.024,
+  "max_ms": 15.568
+ }
+}

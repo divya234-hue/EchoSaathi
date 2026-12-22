@@ -61,6 +61,10 @@ behind; any database named `echosaathi_test_…` is safe to drop.
 | Transcript translation (phase 4) | `test_translation.py`, `platform/test_translation.py` | Hindi→English and English→Hindi through a fake provider; the original transcript never replaced; same language, unknown or unreviewed languages, empty and over-long lines skipped without a request; output checks (wrong script, the source sent back, a number changed, dropped or invented, runaway length, malformed or fenced JSON); provider failure, timeout and an unavailable provider reported, never ending the call; its circuit breaker separate from the one for suggestions and summaries, both ways; process-wide and per-page limits answered with `busy`; a slot freed only when its thread ends, also after a timeout or cancellation; its own threads, never the shared provider threads; the event loop stays free; measurements without languages, and a failing measurement not breaking a translation; off by default, unreviewed languages refused at startup; `set_translation` checked by the server (unavailable, unsupported targets); older pages see only optional additions and no translations; line ids never repeat across new calls; a per-page cache emptied with the conversation; a reply spoken while a translation waits; with history off nothing kept, with history on both texts and their languages; a translation still pending at the end neither sent nor saved; migration 0003 up and down keeping existing lines. **All with stand-ins: no real provider, no quality evaluation** |
 | Translation evaluation (phase 6) | `test_translation_eval.py` | Review records: two agreeing acceptances make the set reviewed; one reviewer is partial; the required number configurable; agreed revisions replace drafts and may correct the name list; rejected sentences left out, all rejected not reviewed; accept against revise or reject, and different revisions, are conflicts; the manifest's status must match the records both ways; the same reviewer twice, blank decision, missing, out-of-range or boolean ratings, missing or future dates, stale hashes, copied text that differs, unknown fields and items, a revision without text, equal to the draft or losing a name or number, a rejection without reason and a reference given with accept all refused, every problem reported at once; unknown, unqualified and program-named reviewers, bad pseudonyms, missing attestation or qualification, wrong languages, repeated ids and reviewers listed in the manifest refused; `import` refusing a bad file without changing anything and adding a good one; `template` only for listed reviewers, its blank sheet refused on import; ratings refused for unknown items or reviewers, unqualified reviewers, duplicates, another system or a different output. chrF and BLEU against hand-worked values; the tokenizer; each check: a number changed, a day or a month changed, missing meaning, invented information, a name corrupted, empty output, the source sent back in the same language, the wrong script; Devanagari digits, case and nukta not counted as errors; mixed Hindi-English sentences passing; the shipped set loads, is balanced, never claims a review without named reviewers, and every reference passes its own checks; other or identical language pairs, mismatched rows, repeated ids, missing fields, unknown categories and malformed names refused; through a fake provider: malformed answers, an answer the server would hide still scored, failure, timeout, no provider, and its circuit breaker separate from the server's; `--system provider` refused without `--allow-live` and without a key, the key file not read when refused; identical runs giving the same results hash; JSON and CSV written; unavailable metrics listed; gates not applicable while references are unreviewed (also when marked reviewed with no reviewers) and pass or fail once reviewed; ratings loaded and checked; benchmark: overload refused at once, slow requests timed out, breaker opening and recovering. **No request leaves the machine** |
 | Translation in the live call (phase 5) | `web/src/test/translation.test.tsx` | Controls only when the server offers translation; off until turned on; only English and Hindi offered; the server's answer decides the switch; the same language not asked twice; the interface language as first choice; turning off; original and translation labelled, in order, the original never replaced; every state in plain words with no provider reason shown; nothing extra for a line already in that language; results for another language, line, call or connection dropped; after a reconnect asked again once, waiting lines marked, old ids not colliding; a refusal shown as a notice without an error state and not asked again; older servers unchanged; suggestions and replies working while a translation waits; nothing said written to the console; keyboard only; a saved conversation's kept translation |
+| Speech cache index (phase 7) | `test_tts_cache.py` | One folder scan serves every later store, and work per store does not grow with the cache; the 200 MB limit, oldest clips first, a clip stored twice counted once, a clip larger than the limit not kept, a clip appearing whole or not at all; the index rebuilt after a restart; concurrent stores sharing one scan and keeping the limit, an eviction never deleting a new copy; the ten-minute rescan noticing added and removed clips, never losing a clip stored or evicted during it, one at a time; clips vanishing during a scan; failed deletions, scans, rescans and writes |
+| Runtime measurements and audio counters (phase 7) | `test_runtime.py`, `test_audio_frames.py` | Pool running and waiting counts, also after cancellation, an exception or shutdown; event-loop lag percentiles over the window and a blocked loop detected; memory read for this process; the sampler starting and stopping with the app; metric names kept and labels only from fixed sets; history-save and cleanup counts; audio frames counted by stage |
+| Windows timer request (phase 7) | `test_timer_resolution.py` | One request and one release on Windows, none elsewhere; a missing `winmm`, a refused request or a failing call logged and never raised; startup asking once and shutdown giving it back once at the very end, also after a failed startup or a failed shutdown; the real app started and stopped on a test server. The real Windows call is checked on Windows only |
+| Load test (phase 7) | `test_loadtest.py` | Scenarios validated; credentials and provider settings removed from the server's environment; report fields checked and summarised; runtime figures read from `/metrics` text; stand-ins; transcript markers matched by number, however late; per-bucket time series |
 | Web app | `web/src/test/` | Token refresh, reconnection, sign-in errors, reply states, microphone pause, navigation, settings, dashboard search, paging, deletion and failures |
 
 ## Results
@@ -82,6 +86,7 @@ Run on 20 December 2026.
 | Web app | 47 tests passed; lint, types and build clean |
 | Web app after engineering phase 3, 21 December 2026 | 70 tests passed, three runs in a row; lint, types and production build clean |
 | After adding saving health to the metrics API, 21 December 2026, Windows 11, SQLite | Backend: 451 tests, 450 passed, 1 skipped; 92% of statements covered; the new tests passed three runs in a row. Web app: 73 tests passed, three runs in a row; lint, types and build clean. **Not run against PostgreSQL**: no server or running Docker engine was available |
+| Phase 7 (speech cache index, runtime measurements, Windows timer request), 22 December 2026, Windows 11, SQLite | Backend: 755 tests, 750 passed, 0 failed, 5 skipped (the live API test, three PostgreSQL-only tests, and one check that runs only on platforms other than Windows); 93% of statements covered, excluding manual tools and the load test. `ruff check`, `ruff format --check` and `mypy` clean. Web app (unchanged since the last commit): 98 tests passed (`bun run test`); lint and build not run again. **Not run against PostgreSQL** for this phase; load results in [Phase 7 load tests](#phase-7-load-tests) |
 | Phase 6 continued (dataset 0.2.0 and review workflow), 21 December 2026, Windows 11, SQLite | Backend: 646 tests, 642 passed, 0 failed, 4 skipped (the same four); 93% covered; `translation_review.py` 94%, `translation_eval.py` 96%. `ruff` and `mypy` clean, also on the four harness files. Mutation checks: with the duplicate-review check, the program-name check or the manifest-status comparison removed, its test failed. Web app (unchanged): 98 tests passed; lint and build clean. Controls on 210 sentences as in "Translation evaluation". **Still no provider run and no human review** |
 | Phase 6 (translation evaluation), 21 December 2026, Windows 11, SQLite | Backend: 611 tests, 607 passed, 0 failed, 4 skipped (the same four); 93% of statements covered; `mt_metrics.py` 96%, `translation_eval.py` 96%, `translation_bench.py` 86%. `ruff` and `mypy` clean, also on the three harness files. Web app (unchanged): 98 tests passed; lint and build clean. Evaluation: controls and a synthetic benchmark only, see "Translation evaluation". **No provider run and no human review** |
 | Phase 5 (translation in the live call), 21 December 2026, Windows 11 | Web app: 98 tests passed (16 new); lint, types and build clean. A mutation check: with the language check on results removed, the matching test failed. Backend (no backend change in this phase): 555 tests, 551 passed, 0 failed, 4 skipped, 93% covered, SQLite. Browser: see `docs/FRONTEND.md`, "Phase 5 browser check" |
@@ -229,6 +234,47 @@ provider's and the network's time, which are much larger. The test does not cove
 50 real provider sessions, provider account limits, long calls, or 50 phone calls.
 It is not a capacity promise.
 
+## Phase 7 load tests
+
+Run on 22 December 2026 on the same Windows 11 machine. They are longer than
+the table above: 25 browser-microphone calls for 10 minutes (3 minutes for the timer
+runs), with history and the language-model stand-in on. Every provider was a local
+stand-in. Each run's JSON report, the validity logs and the analyses are in
+[reports/phase-7/](reports/phase-7/README.md); the per-second data and the
+diagnostic scripts are not in the repository.
+
+Before and during each batch, a check required mains power, no sleep or
+power-source events and no thermal throttling. A run that lost a condition was
+stopped and its results were not used.
+
+| Outcome | Runs | What they show |
+|---|---|---|
+| **Failed** (audio did not keep pace) | Before the cache fix: `win-25-r1`, `-r2`, `-r3`, `win-timer1ms`, `A`, `B`, `C`, and `linux-25` on WSL2 | 61.7–70.4% of real time on Windows and 34.5% on WSL2; 28.9–64.8% of frames dropped; 3,186–3,958 of 5,000 transcript markers lost. Turning WebSocket compression off (`B`) did not fix it |
+| **Successful** (diagnosis) | `D`, with cache pruning disabled by a diagnostic hook | 100% of real time, no drops, no markers lost: the cache scan on every store was the cause |
+| **Successful** (cache fix) | `E` (first version), `G1` and `G2` (final code) | 99.8–100% of real time, no drops, no markers lost. In `G1` and `G2` the cache peaked at 151.8 MB, with no eviction and no rescan |
+| **Failed** (partly) | `F1`, a repeat of `E` | 98.7% of real time, 0.62% of frames dropped, 1,222 of 5,000 markers lost. Traced to audio forwarding on Windows, not the cache |
+| **Invalid** | `F2` | Stopped when mains power was lost. Not used |
+| **Failed** (forwarding on Windows) | `P1`, `R1`, normal timer, 3 minutes | 98.5% and 97.6% of real time; transcripts 2,195 and 2,111 ms late (median); wake-ups about 8.5 ms late on average |
+| **Successful** (1 ms timer via the load-test switch) | `P2`, `R2`, 3 minutes | 100% of real time, no markers lost, transcripts 27–29 ms (median); wake-ups 0.6 ms late (median) |
+| **Inconclusive** | `V1` (the server's own 1 ms request), `V2` (control with the load-test switch) | 100% and 99.7% of real time and no markers lost, but transcripts 156 and 204 ms late (median) and a growing backlog: Windows honoured the 1 ms request for only about 30 seconds of each run. Why has not been established |
+
+`win-profile` ran with the stack sampler on, to find where time went; its figures
+are not a timing result.
+
+A separate check started the real `make_app()` and `web.run_app()` on Windows and
+stopped them as Ctrl+C does: one `timeBeginPeriod(1)` and one `timeEndPeriod(1)`
+call, with median sleep lateness of about 11 ms before, 0.54 ms while the server ran, and
+11 ms again after (`pump2v/lifecycle-check.json`).
+
+**Not verified:**
+
+- Linux at 25 calls since these changes. The only Linux run, on WSL2, predates
+  the cache fix, and the production container runs Linux.
+- The speech cache's 200 MB eviction and ten-minute rescan under load; they have
+  unit tests only.
+- Whether the server's 1 ms request holds for a whole run.
+- Load with real providers, real networks, other machines or more than 25 calls.
+
 ## Manual checks
 
 | Check | Result |
@@ -253,3 +299,5 @@ It is not a capacity promise.
 - The alert rules in a real Prometheus and Alertmanager deployment; they were
   checked with `promtool` and in a throwaway Prometheus only
 - Stopping a container while calls are in progress
+- Performance on Linux since the phase 7 changes, and any load test with real
+  providers (see [Phase 7 load tests](#phase-7-load-tests))

@@ -1,0 +1,36 @@
+
+25 sessions, repeat 1, 600 s
+  opened 25; admission p50 6 / p95 26 / p99 44 ms (n=25)
+  audio pace 63.1%; generator CPU 9.3%
+  transcript       p50 487 / p95 4022 / p99 4220 ms (n=1237)
+  first_audio      p50 19 / p95 2120 / p99 2805 ms (n=4819)
+  suggestion       p50 317 / p95 386 / p99 424 ms (n=1237)
+  threads peak 41.0, provider waiting peak 1.0, loop lag p99 peak 241.61 ms, RSS peak 186 MB
+  markers 5000 sent, 1237 answered, 3665 lost (98 pending at the end)
+  errors {'error:too_many_replies': 181}
+  over time (30 s buckets): pace %, transcript p95 ms, lost %
+         0 s    99.1     158.7     0.0
+        30 s   100.0     107.3     0.0
+        60 s    97.0     957.0     0.0
+        90 s    89.3    3650.5    25.2
+       120 s    87.9    4021.7    80.0
+       150 s    83.3    4086.5    70.4
+       180 s    79.1    4083.6    76.8
+       210 s    72.9    4052.3    83.6
+       240 s    67.7    4048.5    84.8
+       270 s    63.3      None   100.0
+       300 s    61.1    4041.0    92.8
+       330 s    58.5      None   100.0
+       360 s    48.4    4165.6    99.2
+       390 s    49.4    4131.3    99.2
+       420 s    48.1    4128.9    99.6
+       450 s    35.1    4411.4    96.4
+       480 s    30.1      None   100.0
+       510 s    29.9    4318.4    98.8
+       540 s    31.5    4208.3    99.6
+       570 s    31.8    4416.3    98.8
+       600 s    None      None   100.0
+  leftovers {'pages': 0.0, 'provider_connections': 0, 'pool_active': 0.0, 'pool_waiting': 0.0, 'cleanup_tasks': 0.0, 'stt_sessions': 0.0, 'asyncio_tasks_added': 0.0} (after 4.0 s)
+  history: 25 of 25 calls saved
+
+Wrote <scratchpad>/p7b/subset/win-25-r2.json
